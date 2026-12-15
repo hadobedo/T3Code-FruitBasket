@@ -53,7 +53,10 @@ export function older(panel){
   return {...panel,part:0,detail:{...item,comments:page.comments,commentsCursor:page.nextCursor}};
 }
 
-export function postComment({item,audience,ref,verdict},body){
+export function postComment({item,audience,ref,verdict,threadId,line},body){
+  if(threadId)return rpc('pullRequests.replyToThread',{...ref,threadId,body});
+  if(line)return rpc('pullRequests.submitReview',{...ref,expectedHeadSha:item.headSha,
+    verdict:'comment',body:'',comments:[{...line,body}]});
   if(verdict)return rpc('pullRequests.submitReview',{...ref,verdict,expectedHeadSha:item.headSha,body,comments:[]});
   if(ref)return rpc('pullRequests.comment',{...ref,body});
   rpc('issues.comment',{...issueRef(item),body,audience});
@@ -67,10 +70,49 @@ export function discussion(panel){
   const activity=rpc('pullRequests.activity',panel.ref);
   const comments=[...activity.comments];
   for(const thread of [...activity.reviewThreads,...(activity.overviewThreads||[])])
-    comments.push(...thread.comments);
+    for(const comment of thread.comments)
+      comments.push({...comment,threadId:thread.id,location:thread.path&&thread.path+':'+thread.line});
   if(activity.commentsTruncated||activity.reviewThreadsTruncated)
     comments.push({body:'T3 returned a partial discussion.'});
-  return {...panel,part:comments.length?1:0,detail:{...panel.detail,comments}};
+  return {...panel,part:comments.length?parts({...panel.detail,comments:[]}).length:0,detail:{...panel.detail,comments}};
+}
+
+export function mergeMethods(pr){
+  if(!pr.headSha||pr.state!=='open'||pr.isDraft||pr.mergeability!=='mergeable'||
+     !pr.capabilities?.actions?.includes('merge')||!pr.viewerPermissions?.actions?.includes('merge'))return [];
+  return (pr.capabilities.mergeMethods||[]).filter(m=>pr.mergeCapabilities?.[m]===true);
+}
+
+// Only offer added/deleted lines when the patch supplies unambiguous paths and coordinates.
+export function changedLines(panel){
+  const pr=panel.detail, review=pr.capabilities?.review;
+  if(!panel.patch||!pr.headSha||pr.state!=='open'||!review?.inlineComment||!pr.viewerPermissions?.comment||
+    !review.verdicts?.includes('comment')||!pr.viewerPermissions?.verdicts?.includes('comment'))return [];
+  const result=[];
+  let before,after,oldLine,newLine,hunk=false;
+  for(const line of pr.body.split('\n')){
+    if(line.startsWith('diff --git ')){before=after=null;hunk=false;continue;}
+    if(!hunk&&line.startsWith('--- ')){before=line.slice(4);continue;}
+    if(!hunk&&line.startsWith('+++ ')){after=line.slice(4);continue;}
+    const match=/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+    if(match){
+      oldLine=Number(match[1]);newLine=Number(match[2]);
+      hunk=(before==='/dev/null'||before?.startsWith('a/'))&&(after==='/dev/null'||after?.startsWith('b/'));
+      continue;
+    }
+    if(!hunk)continue;
+    const added=line[0]==='+', deleted=line[0]==='-';
+    if(added||deleted){
+      const path=(after==='/dev/null'?before:after).slice(2);
+      const oldPath=before==='/dev/null'?undefined:before.slice(2);
+      const position=added?{kind:'added',newLine}:{kind:'deleted',oldLine};
+      if(result.length>=1000)break;
+      result.push({label:path+':'+(added?newLine:oldLine),text:line.slice(0,100),line:{path,oldPath,position}});
+    }
+    if(deleted||line[0]===' ')oldLine++;
+    if(added||line[0]===' ')newLine++;
+  }
+  return result;
 }
 
 export function changes(panel){
@@ -96,7 +138,7 @@ export function parts(item){
   const result=[];
   for(const entry of [item,...(item.comments||[])]){
     for(const text of textPages(entry.body||'No description'))
-      result.push({author:entry.author?.login||'Unknown',audience:entry.audience,text});
+      result.push({threadId:entry.threadId,location:entry.location,author:entry.author?.login||'Unknown',audience:entry.audience,text});
   }
   return result;
 }
@@ -113,6 +155,7 @@ export function Detail({panel}){
       {item.reviewDecision||'No review decision'} / {item.mergeability}{'\n'}
       {item.checks.length?item.checks.slice(0,12).map(c=>c.name.slice(0,64)+' / '+c.status).join('\n'):'No checks'}</Text>}
     <Text style={muted}>{current.author} {current.audience||''} / {part+1} of {pages.length}</Text>
+    {!!current.location&&<Text style={muted}>{current.location}</Text>}
     {panel.patch?<Text style={body}>{current.text}</Text>:<Markdown text={current.text} nodeBudget={256}/>}
   </ScrollView>;
 }

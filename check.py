@@ -4,6 +4,7 @@ import os
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -36,6 +37,14 @@ def portrait(raw):
 
 
 if __name__ == "__main__":
+    fixture = tempfile.TemporaryDirectory(dir=build)
+    uploads = Path(fixture.name)
+    (uploads / "notes.txt").write_bytes(b"Draft notes")
+    (uploads / "0-link.txt").symlink_to("notes.txt")
+    (uploads / "0-empty.txt").touch()
+    (uploads / "0-large").write_bytes(bytes(2 * 1024 * 1024 + 1))
+    Image.new("RGB", (9, 5), "cyan").save(uploads / "test.png")
+    os.environ["T3_TEST_UPLOADS"] = fixture.name
     proxy = subprocess.Popen([sys.executable, "direct_fixture.py"])
     renderer = subprocess.Popen(
         [build + "rn-test"], stdin=subprocess.PIPE, stdout=subprocess.PIPE
@@ -124,7 +133,11 @@ if __name__ == "__main__":
         step(6, "command-review", b"echo fixture")
         step(4)
         step(2)
-        assert step(4, "terminal-output") != shell
+        output = step(4, "terminal-output")
+        assert output != shell and step(5) == output
+        for key in (4, 2, 2, 4, 2):
+            step(key)
+        assert step(4) == output
         step(3)
         step(3)
         assert step(4) == menu
@@ -188,6 +201,19 @@ if __name__ == "__main__":
         assert step(7) == preview
         assert step(4) == cancel
         assert step(2, scroll=2) == cancel
+        step(1)
+        picker = step(4, "upload-picker")
+        attached = step(4, "upload-review")
+        assert attached not in (preview, picker)
+        step(4)
+        step(1)
+        assert step(4) == preview
+        step(4)
+        step(1)
+        assert step(4) == picker
+        assert step(4) == attached
+        (uploads / "notes.txt").write_bytes(b"Changed data")
+        step(4)
         step(2)
         sent = step(4, "sent")
         assert frame(seq, 5) == sent
@@ -293,7 +319,40 @@ if __name__ == "__main__":
             step(2)
             saved = step(4, "pr-posted-" + str(action))
             assert saved != pr
-        print("Provider usage, issue states, PR comments, review and diff passed")
+
+        def pr_action(index):
+            step(4)
+            for _ in range(index):
+                step(2)
+            return step(4)
+
+        def post_feedback(body):
+            step(6, text=body)
+            step(4)
+            step(2)
+            assert step(4) == saved
+
+        pr_action(1)
+        pr_action(4)
+        post_feedback(b"Thread feedback")
+        pr_action(2)
+        pr_action(0)
+        step(2)
+        step(4, "inline-editor")
+        post_feedback(b"Inline feedback")
+        pr_action(4)
+        step(4, "merge-confirm")
+        assert step(4) == saved
+        pr_action(4)
+        step(4)
+        step(2)
+        merged = step(4, "merged")
+        assert merged not in (saved, pr)
+        step(4)
+        assert step(3) == merged
+        print(
+            "Provider usage, issue states, PR discussion, inline review, replies and merge passed"
+        )
         assert step(3) == pulls
         for key in (1, 1, 1, 1, 1, 1):
             step(key)
@@ -343,21 +402,29 @@ if __name__ == "__main__":
         assert step(4) == home
         assert start_draft() == first
         confirm = step(4, "new-confirm")
-        step(1)
+        step(2)
+        step(2)
         step(4)
         assert step(7) == first
         assert step(4) == confirm
+        step(1)
+        step(4)
+        step(2)
+        assert step(4, "image-review") != first
+        step(4)
         step(2)
         created = step(4, "created")
         assert created != home and created == frame(seq, 5) == step(5)
         assert step(3, "created-home") != home
         assert step(4) == created
+        print("Attachment removal, text snapshot and new-thread PNG upload passed")
         print("Workspace tabs, draft cancellation, edit and single launch passed")
-        for key in (3,1,1,4,1,4,2,4):
+        for key in (3, 1, 1, 4, 1, 4, 2, 4):
             step(key)
         assert not saved.exists()
         print("Sign-out cleared the saved session")
     finally:
+        fixture.cleanup()
         Path(build, "test-session.bin").unlink(missing_ok=True)
         for child in [proxy, renderer]:
             child.terminate()

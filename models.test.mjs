@@ -84,3 +84,10 @@ test('an ambiguous launch never retries or dispatches a second message',async t=
   assert.throws(()=>launchThread(draft,'   ','abc'),/Incomplete/);
   assert.equal(requests,1);
 });
+
+import {terminalText,terminalKeys} from './terminal.js';
+test('terminal updates progress and cursor positions without showing escape sequences',()=>{
+  assert.equal(terminalText('20%\r90%\x1b[K\r\n\x1b[32mdone\x1b[0m'),'90%\ndone');
+  assert.equal(terminalText('abc\bD\x1b[2;1Hnext'),'abD\nnext');
+  assert.equal(terminalKeys['Interrupt (Ctrl+C)'],'\x03');
+});

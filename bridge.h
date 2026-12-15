@@ -1,4 +1,6 @@
 #include "direct.h"
+#include "upload.h"
+#include "attachment-preview.h"
 static void installReader(facebook::jsi::Runtime &rt) {
   namespace js = facebook::jsi;
   auto request = js::Function::createFromHostFunction(
@@ -18,6 +20,25 @@ static void installReader(facebook::jsi::Runtime &rt) {
       });
   rt.global().setProperty(rt, "directT3", std::move(request));
 #ifdef RN_THUMBNAILS
+  auto document = js::Function::createFromHostFunction(
+      rt, js::PropNameID::forAscii(rt, "t3Document"), 2,
+      [](js::Runtime &rt, const js::Value &, const js::Value *args,
+         size_t n) -> js::Value {
+        if (n != 2 || !args[0].isString() || !args[1].isBool())
+          return js::Value::undefined();
+        reader::Socket socket;
+        auto bytes = socket.asset(args[0].asString(rt).utf8(rt));
+        if (args[1].getBool())
+          return js::String::createFromUtf8(rt, preview::pdf(bytes));
+        preview::Movie movie;
+        movie.boxes(bytes);
+        js::Object result(rt);
+        result.setProperty(rt, "info", js::String::createFromUtf8(rt, movie.info()));
+        if (!movie.cover.empty() && thumbnails[7].load(std::string(movie.cover)))
+          result.setProperty(rt, "cover", true);
+        return result;
+      });
+  rt.global().setProperty(rt, "t3Document", std::move(document));
   auto textAsset = js::Function::createFromHostFunction(
       rt, js::PropNameID::forAscii(rt, "t3TextAsset"), 1,
       [](js::Runtime &rt, const js::Value &, const js::Value *args,
@@ -48,6 +69,7 @@ static void installReader(facebook::jsi::Runtime &rt) {
       });
   rt.global().setProperty(rt, "t3Thumbnail", std::move(thumbnail));
 #endif
+  reader::installUploads(rt);
   auto id = js::Function::createFromHostFunction(
       rt, js::PropNameID::forAscii(rt, "newT3RequestId"), 0,
       [](js::Runtime &rt, const js::Value &, const js::Value *, size_t) {

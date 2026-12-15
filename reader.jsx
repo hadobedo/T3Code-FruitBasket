@@ -1,3 +1,4 @@
+import {terminalText,terminalKeys} from './terminal';
 import 'fruitbasket/intl';
 import {AppTextInput} from 'apps/mobile/src/components/ui/AppText';
 import {MenuPopupItems} from 'apps/mobile/src/components/ui/MenuPopup';
@@ -7,7 +8,7 @@ import {Workspace} from './mobile/tabs';
 import {AndroidWorkspaceNavigation} from 'apps/mobile/src/features/layout/workspace/AndroidWorkspaceNavigation.android';
 import {initialWorkspaceTabsState,workspaceTabsReducer} from 'apps/mobile/src/features/layout/workspace/workspace-tabs-state';
 import {visibleNavigationTabs} from 'apps/mobile/src/features/layout/workspace/navigation-tab-order';
-import {usage,listing,loadDetail,older,postComment,changeState,discussion,changes,breakdown,parts,Section,Detail} from './mobile/pages';
+import {usage,listing,loadDetail,older,postComment,changeState,discussion,changes,changedLines,mergeMethods,breakdown,parts,Section,Detail} from './mobile/pages';
 import Markdown,{textPages} from 'fruitbasket/markdown';
 import Home from './home/index';
 import Feed from './feed/index';
@@ -159,12 +160,14 @@ function Review({panel,thread}) {
   </ScrollView>;
   if(panel.comment)return <ScrollView style={{flex:1,gap:8}}>
     <Text style={caption}>{panel.comment.item.scope} {panel.comment.item.displayKey}</Text>
+    {!!panel.comment.target&&<Text style={caption}>{panel.comment.target}</Text>}
     <Markdown text={panel.text}/>
   </ScrollView>;
   const prompt=panel.approval;
   return <ScrollView style={{flex:1,gap:8}}>
     <Text style={caption}>{thread}</Text>
     <Text style={{color:accent,fontSize:13}}>{prompt?prompt.title:'Message preview'}</Text>
+    {panel.file&&<Text style={{color:accent,fontSize:13}}>{panel.file.name+' / '+panel.file.sizeBytes+' bytes'}</Text>}
     <Text style={{color:ink,fontSize:14,lineHeight:19}}>{prompt?prompt.detail:panel.text}</Text>
   </ScrollView>;
 }
@@ -173,7 +176,7 @@ function submit(page,panel,model){
   if(!requestId) throw Error('Could not start request.');
   const action=panel.approval?
     {type:'approval',approvalId:panel.approval.approvalId,decision:panel.index===1?'deny':'allow'}:
-    {type:'send',text:panel.text,modelSelection:model||undefined};
+    {type:'send',text:panel.text,file:panel.file,modelSelection:model||undefined};
   const result=direct?writeDirect(page.id,action,requestId):writeT3(page.id,JSON.stringify({...action,requestId}));
   if(result==='403')throw Error('This connection is read only.');
   if(result==='409')throw Error('Thread changed. Refresh and review again.');
@@ -204,7 +207,7 @@ function padKey(panel,key,show){
   if(key!=='right')return;
   const k=keys[panel.index];
   if(k==='Done'){
-    if(panel.text.trim())show({review:true,title:panel.draft?'New thread':'New message',draft:panel.draft,text:panel.text.trim()});
+    if(panel.text.trim())show({review:true,file:panel.file,title:panel.draft?'New thread':'New message',draft:panel.draft,text:panel.text.trim()});
   }else if(k==='Delete')show({...panel,text:panel.text.slice(0,-1)});
   else if(k==='Shift')show({...panel,upper:!panel.upper});
   else if(panel.keys||k==='Space'){
@@ -258,7 +261,7 @@ export default function App(){
   globalThis.readerScroll=chat && !error && !panel;
   globalThis.readerDetail=!!(panel?.review||panel?.detail||panel?.preview);
   globalThis.readerOlder=chat && !!(page.cursor || timeline.length-page.skip>10);
-  globalThis.readerLive=autoRefresh && chat && !page.older && !error && !panel;
+  globalThis.readerLive=autoRefresh && chat && !page.older && !error && (!panel||!!panel.output);
   function replace(next){setStack([...stack.slice(0,-1),next]);setStale(false);setError('');}
   function open(thread){
     setModel(null);
@@ -308,7 +311,7 @@ export default function App(){
     else if(action.tab==='pullRequests')filter('Pulls',t=>!!t.pr,action);
   }
   function create(panel){
-    const created=launchThread(panel.draft,panel.text,newT3RequestId());
+    const created=launchThread(panel.draft,panel.text,newT3RequestId(),panel.file);
     const all=page.all||page.rows;
     const home={...page,section:null,slots:undefined,all:undefined,index:0,title:'Chats',rows:[created,...all.filter(t=>t.id!==created.id)]};
     dispatch({type:'select',tab:'threads'});
@@ -337,10 +340,11 @@ export default function App(){
       'Live updates / '+(autoRefresh?'On':'Off'),...(direct?['Usage default / '+period+' days','Providers','Connection','Remember sign-in','Sign out']:[])],
       {settings:true}));
   }
-  function terminal(parent){
+  function terminal(parent,observe=false){
     const session={threadId:page.id,terminalId:'fruitbasket'};
-    const result=rpc('terminal.open',{...session,cwd:page.cwd,cols:32,rows:20});
-    const text=clean(result.history.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g,'')).trimEnd().slice(-1200);
+    const result=observe?rpc('terminal.observe',{...session,maxHistoryBytes:8192}):
+      rpc('terminal.open',{...session,cwd:page.cwd,cols:32,rows:20});
+    const text=clean(terminalText(result.history));
     const target=result.supportsConditionalWrites&&result.pid?{...session,expectedPid:result.pid}:null;
     show({title:'Terminal',review:true,output:true,target,parent,text:text||result.status});
   }
@@ -360,7 +364,7 @@ export default function App(){
       const query=text.toLowerCase();
       filter(text,t=>(t.title+' '+(t.project?.title||'')).toLowerCase().includes(query));
     }else if(panel.comment)show({review:true,comment:panel.comment,parent:panel.parent,title:panel.title,text});
-    else show({review:true,title:panel.draft?'New thread':'New message',draft:panel.draft,text});
+    else show({review:true,file:panel.file,title:panel.draft?'New thread':'New message',draft:panel.draft,text});
   }
   onButton=key=>{
     try{
@@ -402,7 +406,8 @@ export default function App(){
         return;
       }
       if(key==='poll'){
-        if(globalThis.readerLive)replace(conversation(page));
+        if(panel?.output)terminal(panel.parent,true);
+        else if(globalThis.readerLive)replace(conversation(page));
         return;
       }
       if(focus){
@@ -424,13 +429,17 @@ export default function App(){
       if(panel){
         if(panel.pad){padKey(panel,key,next=>next?.review?input(next.text):show(next));return;}
         if(key==='cancel'&&panel.comment){show(panel.parent);return;}
-        if(key==='cancel' && panel.text){show({review:true,title:panel.draft?'New thread':'New message',draft:panel.draft,text:panel.text});return;}
+        if(key==='cancel' && panel.text){show({review:true,file:panel.file,title:panel.draft?'New thread':'New message',draft:panel.draft,text:panel.text});return;}
         if(key==='left'||key==='cancel'){show(panel.parent??null);return;}
         if(panel.output&&key==='right'){
-          show(choices('Terminal',panel.target?['Refresh','Enter command']:['Refresh'],{consoleMenu:true,parent:panel}));return;
+          show(choices('Terminal',panel.target?['Refresh','Enter command',...Object.keys(terminalKeys)]:['Refresh'],{consoleMenu:true,parent:panel}));return;
         }
         if(panel.consoleMenu&&key==='right'){
-          if(!panel.index)terminal(panel.parent.parent);
+          if(!panel.index)terminal(panel.parent.parent,true);
+          else if(panel.index>1){
+            const label=panel.rows[panel.index].title;
+            show(choices('Send '+label+'?',['Cancel','Send'],{execute:panel.parent.target,control:terminalKeys[label],parent:panel}));
+          }
           else show({editing:true,title:'Command',command:panel.parent.target,parent:panel});
           return;
         }
@@ -440,8 +449,8 @@ export default function App(){
         if(panel.execute&&key==='right'){
           if(!panel.index){show(panel.parent);return;}
           show(null);
-          rpc('terminal.write',{...panel.execute,data:panel.text+'\r'});
-          terminal(panel.parent.parent.parent);return;
+          rpc('terminal.write',{...panel.execute,data:panel.control??(panel.text+'\r')});
+          terminal(panel.parent.parent.parent,true);return;
         }
         if(panel.preview){
           if(key==='right'){
@@ -481,6 +490,11 @@ export default function App(){
                   }
               }
             }
+            if(panel.pull&&!panel.patch){
+              if(parts(d)[panel.part].threadId&&d.capabilities?.review?.reply&&d.viewerPermissions?.comment)actions.push('Reply');
+              if(mergeMethods(d).length)actions.push('Merge');
+            }
+            if(panel.patch&&changedLines(panel).length)actions.push('Comment on line');
             if(panel.cursor)actions.push('More changes');
             if(panel.part+1<parts(d).length)actions.push('Next part');
             if(panel.part)actions.push('Previous part');
@@ -504,9 +518,42 @@ export default function App(){
           openItem(page.rows[page.index],true);
           return;
         }
+        if(panel.lines&&key==='right'){
+          const {line,label,text}=panel.lines[panel.index],prev=panel.parent;
+          show({editing:true,title:'Comment on line',parent:prev,comment:{item:prev.detail,ref:prev.ref,line,target:label+' '+text}});
+          return;
+        }
+        if(panel.methods&&key==='right'){
+          const prev=panel.parent,d=prev.detail,method=panel.methods[panel.index];
+          const menu=choices('Merge '+d.displayKey+'?',['Cancel','Merge / '+method],{parent:prev,method,confirm:true});
+          menu.rows[0].subtitle=d.repository+' / '+d.baseBranch;
+          menu.rows[1].subtitle=d.headBranch+' / '+d.headSha.slice(0,10);
+          show(menu);return;
+        }
+        if(panel.method&&key==='right'){
+          if(!panel.index){show(panel.parent);return;}
+          const {ref,detail}=panel.parent;
+          try{rpc('pullRequests.runAction',{...ref,action:'merge',mergeMethod:panel.method,expectedHeadSha:detail.headSha});}
+          catch{show(choices('Merge unconfirmed',['Refresh before retrying'],{readOnly:true,parent:panel.parent}));return;}
+          openItem(ref,true);return;
+        }
         if(panel.detailActions&&key==='right'){
           const prev=panel.parent, action=panel.rows[panel.index].title;
           if(action==='Refresh')openItem(page.rows[page.index],true);
+          else if(action==='Merge'){
+            const methods=mergeMethods(prev.detail);
+            show(choices('Merge method',methods,{parent:prev,methods}));
+          }
+          else if(action==='Comment on line'){
+            const lines=changedLines(prev);
+            const menu=choices('Choose changed line',lines.map(l=>l.label),{parent:prev,lines});
+            menu.rows.forEach((row,i)=>row.subtitle=lines[i].text);
+            show(menu);
+          }
+          else if(action==='Reply'){
+            const {threadId,location,author}=parts(prev.detail)[prev.part];
+            show({editing:true,title:'Reply',parent:prev,comment:{item:prev.detail,ref:prev.ref,threadId,target:location||author}});
+          }
           else if(action==='Discussion')show(discussion(prev));
           else if(action==='View diff'||action==='More changes')show(changes(prev));
           else if(action==='Change state')show(choices('Change state',prev.detail.states.map(s=>s.name).filter(name=>name!==prev.detail.state.name),{states:true,parent:prev}));
@@ -621,17 +668,30 @@ export default function App(){
           }
           return;
         }
+        if(panel.outbox&&key==='right'){
+          const name=panel.rows[panel.index].title;
+          const file=globalThis.t3Pick(name);
+          if(!file){show(choices('File unavailable',['Choose another file'],{readOnly:true,parent:panel}));return;}
+          show({...panel.parent.reviewPage,file:{name,sizeBytes:file.sizeBytes,upload:file.upload}});
+          return;
+        }
         if(panel.review){
           if(key==='right')show(choices(panel.approval?'Permission':panel.draft?'Create and send?':'Send message?',
-            panel.approval?['Cancel','Decline','Allow once']:['Cancel',panel.draft?'Create and send':'Send','Edit'],
-            {confirm:true,draft:panel.draft,approval:panel.approval,text:panel.text}));
+            panel.approval?['Cancel','Decline','Allow once']:['Cancel',panel.draft?'Create and send':'Send','Edit',
+              panel.file?'Remove file':'Attach file'],
+            {confirm:true,draft:panel.draft,approval:panel.approval,text:panel.text,file:panel.file,reviewPage:panel}));
           return;
         }
         if(key==='up'||key==='down'){
           show({...panel,index:(panel.index+(key==='down'?1:-1)+panel.rows.length)%panel.rows.length});
         }else if(key==='right'){
-          if(panel.confirm && !panel.approval && panel.index===2){
-            show({editing:true,title:'Edit message',draft:panel.draft,text:panel.text});
+          if(panel.confirm && !panel.approval && panel.index===3){
+            if(panel.file){show({...panel.reviewPage,file:null});return;}
+            const names=globalThis.t3Pick().split('\n').filter(Boolean).sort();
+            show(names.length?choices('Attach file',names,{outbox:true,parent:panel}):
+              choices('No files up to 2 MiB',['Add files to t3reader/uploads'],{readOnly:true,parent:panel}));
+          }else if(panel.confirm && !panel.approval && panel.index===2){
+            show({editing:true,title:'Edit message',draft:panel.draft,text:panel.text,file:panel.file});
           }else if(panel.confirm){
             show(null);
             if(panel.index){

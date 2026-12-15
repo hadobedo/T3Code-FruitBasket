@@ -1,6 +1,6 @@
 # T3 Code for FruitBasket
 
-The [phone client](reader.jsx) mounts T3 mobile’s [HomeScreen](home/index.jsx), [ThreadFeed](feed/index.jsx) and [ThreadComposer](composer/index.jsx) through the [FruitBasket React Native SDK](https://github.com/hadobedo/FruitBasket/blob/v0.3.0/sdk/react-native/README.md). The [mobile profile](mobile/profile.cjs) uses an unchanged [upstream checkout](https://github.com/pingdotgg/t3code/tree/6805981a7bab4fed548013aa1d05d34622e972d6). The same components run in the [offline mount test](mobile/README.md).
+The [phone client](reader.jsx) mounts T3 mobile’s [HomeScreen](home/index.jsx), [ThreadFeed](feed/index.jsx) and [ThreadComposer](composer/index.jsx) through the [FruitBasket React Native SDK](https://github.com/hadobedo/FruitBasket/blob/v0.3.0/sdk/react-native/README.md). The [mobile profile](mobile/profile.cjs) uses an unchanged [upstream checkout](https://github.com/pingdotgg/t3code/tree/6805981a7bab4fed548013aa1d05d34622e972d6). The [desktop tests](check.py) use the same app with a local T3 fixture.
 
 FruitBasket supplies controller navigation, text entry, confirmation menus and networking. The phone mounts five chats or ten transcript rows at a time. Tool summaries appear as text in the feed. The [Android popup menu](https://github.com/pingdotgg/t3code/blob/6805981a7bab4fed548013aa1d05d34622e972d6/apps/mobile/src/components/ui/MenuPopup.android.tsx) uses [FruitBasket’s Compose adapter](https://github.com/hadobedo/FruitBasket/blob/v0.3.0/sdk/react-native/compose.jsx).
 
@@ -32,9 +32,13 @@ Open **T3 Code → Open** on the phone.
 
 ## Attachments
 
+To send a file or picture, put it in `/data/fruitbasket/apps/t3reader/uploads` on the PS5. Write a message, then press Right on the preview and choose **Attach file**. Pick one file, check its name and size, then press Right and choose **Send** or **Create and send**. You can also choose **Remove file** before sending. Only the selected copy is uploaded, even if you replace the file on disk before sending.
+
+The picker accepts regular files from 1 byte through 2 MiB, with visible ASCII names up to 100 characters. It skips hidden files, folders and links. PNG and JPEG files are sent as images. The LAN connection is unencrypted, so avoid sending sensitive files.
+
 At the latest reply, press Right and choose **Attachments** to browse files from the loaded conversation. Right opens a [preview](media.jsx) or advances to the next part of a long document. Left returns to the file list.
 
-The app can preview PNG and JPEG images up to 2 MiB and four megapixels, and text, Markdown or JSON up to 64 KiB. Markdown also displays simple tables of two to four columns, task lists and dividers. Use desktop T3 for uploads, videos, PDFs and other unsupported files.
+The app can preview PNG and JPEG images up to 2 MiB and four megapixels, and text, Markdown or JSON up to 64 KiB. Markdown also displays simple tables of two to four columns, task lists and dividers. For files up to 2 MiB, the phone can also extract text from simple PDFs and show MP4 or MOV details and embedded covers. Use desktop T3 for full PDF pages, scans, encrypted documents and video playback.
 
 ## Navigation and new threads
 
@@ -48,7 +52,7 @@ The phone uses upstream [AndroidWorkspaceNavigation](https://github.com/pingdotg
 
 On a direct connection, Usage shows tokens and cost by provider. Press Right on a provider to see costs and tokens by model and day. Press Left for today or the last 7, 30 or 90 days in UTC. Select the same period again to refresh. Issues shows open issues from trackers configured in T3. Press Right for the description and comments, or Left for filters and the next page when available. Press Right in an issue for the next part, earlier comments or a refresh. Long descriptions and comments appear in parts. Where the tracker allows comments, choose Add comment, type your message and review it. Right opens the confirmation menu on Cancel. Choose Post comment to publish. For trackers with two audiences, choose Internal note or Public reply first. If posting is unconfirmed, refresh the issue before trying again.
 
-Pulls lists pull requests from T3. Left filters by state or opens the next page. Right shows the description, branches, file and line counts, review status and up to twelve checks. Press Right again to read the discussion or view the diff. You can comment, approve or request changes when the host allows it. Reviews need a message and a matching head commit. The confirmation menu starts on Cancel.
+Pulls lists pull requests from T3. Left filters by state or opens the next page. Right shows the description, branches, file and line counts, review status and up to twelve checks. Press Right again to read the discussion or view the diff. You can comment, approve or request changes when the host allows it. Choose **Comment on line** in a diff to select an added or deleted line, or **Reply** on a discussion thread. Reviews need a message and a matching head commit. On eligible pull requests, **Merge** lets you choose a supported method and confirm the current revision. The confirmation menu starts on Cancel.
 
 In Pulls and Issues, press Left to search or filter by involvement. To change an issue’s state, press Right in the issue, select **Change state**, pick one of the tracker’s available states and confirm.
 
@@ -87,7 +91,7 @@ Left on an empty unlock screen lets you pair again. **Sign out** removes the loc
 
 For a trusted test network only. Building with `WORKSPACE=1` adds file browsing and a terminal. This build needs **View files**, **View terminals** and **Use terminals** in addition to the four permissions above. Pair again after changing permissions. Anyone who obtains this grant can operate a terminal on the server.
 
-Choose **Terminal** under thread actions to open the thread's FruitBasket terminal. Right lets you refresh the output or enter a single command. Review the command and select Run to submit. Output is a short snapshot. Interactive terminal programs, file editing, inline review replies and merging pull requests are unavailable.
+Choose **Terminal** under thread actions to open the thread's FruitBasket terminal. The phone refreshes the latest output while live updates are on. Press Right to refresh manually, enter a command or send a control key such as Ctrl+C. Confirm each input before sending it. The terminal shows a short history with basic cursor movement. Full-screen terminal programs and editing workspace files are unsupported.
 
 ## Tests and updates
 

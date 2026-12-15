@@ -15,7 +15,7 @@ $(B)/icons.h $(B)/icons.json &: $(RN)/icons.py $(SYMBOLS)
 $(B)/app.js: $(B)/icons.json
 RN_BUNDLE_ARGS = "$(abspath mobile/profile.cjs)" "$(abspath $(T3_SOURCE))" "$(abspath $(B)/icons.json)"
 RN_FLAGS += -I. -DRN_ADAPTER='"adapter.h"' -DRN_ICONS -DT3_DIRECT
-$(B)/runtime.o $(B)/rn-test: adapter.h bridge.h direct.h random.h $(B)/icons.h
+$(B)/runtime.o $(B)/rn-test: adapter.h bridge.h direct.h upload.h random.h $(B)/icons.h
 $(B)/rn-test: RN_FLAGS += -DRN_TEST_DRIVER='"driver.h"'
 $(B)/rn-test: driver.h
 CFLAGS += -DRN_PAGING
@@ -40,3 +40,12 @@ $(B)/origin.h: FORCE config.py
 	mkdir -p $(B)
 	python3 config.py
 $(B)/runtime.o: $(B)/origin.h
+
+$(B)/runtime.o $(B)/rn-test: attachment-preview.h
+$(B)/preview-test: preview_test.cpp attachment-preview.h
+	mkdir -p $(B)
+	c++ -std=c++20 -isystem $(HERMES)/benchmarks/lib/libgui/stb $< -o $@
+check-reader: check-preview
+.PHONY: check-preview
+check-preview: $(B)/preview-test
+	$(B)/preview-test

@@ -22,7 +22,8 @@ export function prepareThumbnails(rows){
       continue;
     }
     let slot=cache.size;
-    if(slot===8){
+    // Slot 7 holds embedded movie artwork.
+    if(slot===7){
       const first=cache.keys().next().value;
       slot=cache.get(first).slot;
       cache.delete(first);
@@ -47,6 +48,14 @@ export function previewAttachment(file){
       prepareThumbnails([{attachments:[file]}]);
       const image=cache.get(id);
       if(image?.ratio)return {info,image,parts:[]};
+    }else if(/^(application\/pdf|video\/(mp4|quicktime))\b/i.test(mimeType)&&sizeBytes<=2097152){
+      const pdf=/^application/i.test(mimeType);
+      const result=globalThis.t3Document(assetUrl(file),pdf);
+      if(pdf&&result)return {info:info+' / Text excerpt',parts:[...textPages(result)]};
+      if(!pdf&&result){
+        return {info:info+(result.info?' / '+result.info:'')+' / Playback unavailable',
+          image:result.cover?{slot:7}:null,parts:result.cover?[]:['Open this movie on your computer.']};
+      }
     }else if(/^(text\/|application\/json\b)/i.test(mimeType)&&sizeBytes<=65536){
       const text=globalThis.t3TextAsset(assetUrl(file));
       if(text)return {info,markdown:/^text\/markdown\b/i.test(mimeType),

@@ -57,6 +57,21 @@ struct Socket : rn::Socket {
       return status;
     return readBody(6 * 1024 * 1024);
   }
+  bool upload(const std::string &path, const std::string &mime, std::string bytes) {
+    constexpr std::string_view prefix = "/api/attachments/upload/";
+    if (!path.starts_with(prefix) || path.size() > 4096 ||
+        path.size() == prefix.size() || path.substr(prefix.size()) == "." ||
+        path.substr(prefix.size()) == ".." ||
+        path.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-", prefix.size()) != std::string::npos ||
+        mime.empty() || mime.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789/.-") != std::string::npos)
+      return false;
+    // The signed path grants this upload only. Do not attach the session.
+    auto status = start("POST " + path + " HTTP/1.0\r\nHost: " + origin +
+                        "\r\nConnection: close\r\nContent-Type: " + mime +
+                        "\r\nContent-Length: " + std::to_string(bytes.size()) +
+                        "\r\n\r\n" + bytes);
+    return status.size() == 3 && status[0] == '2';
+  }
   std::string asset(const std::string &path, bool text = false) {
     // T3 signed assets use /api/assets/<signature>/<filename>. No bearer,
     // redirects or external URLs. Reject path traversal and control bytes.
@@ -78,7 +93,7 @@ struct Socket : rn::Socket {
       return {};
     if (start(
             "GET " + path + " HTTP/1.0\r\nHost: " + origin +
-            "\r\nConnection: close\r\nAccept: " + (text ? "text/*, application/json" : "image/jpeg, image/png") + "\r\n\r\n") !=
+            "\r\nConnection: close\r\nAccept: " + (text ? "text/*, application/json" : "image/jpeg, image/png, application/pdf, video/mp4, video/quicktime") + "\r\n\r\n") !=
         "200")
       return {};
     bool ok = false;

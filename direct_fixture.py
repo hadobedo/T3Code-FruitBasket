@@ -35,6 +35,19 @@ class T3(BaseHTTPRequestHandler):
         assert self.headers["x-t3-orchestration-protocol"] == "2"
 
     def do_POST(self):
+        if self.path.startswith("/api/attachments/upload/"):
+            assert "Authorization" not in self.headers
+            name = self.server.pending["name"]
+            assert self.path == "/api/attachments/upload/" + name
+            assert self.headers["Content-Type"] == self.server.pending["mimeType"]
+            assert (
+                self.rfile.read(int(self.headers["Content-Length"]))
+                == self.server.expected
+            )
+            self.server.uploaded = dict(self.server.pending, id="id-" + name)
+            self.send_response(204)
+            self.end_headers()
+            return
         if self.path == "/api/pull-requests/diff":
             self.auth()
             assert self.headers["Content-Type"] == "application/json"
@@ -44,7 +57,7 @@ class T3(BaseHTTPRequestHandler):
             )
             self.reply(
                 {
-                    "patch": "@@ -1 +1 @@\n-before\n+after",
+                    "patch": "diff --git a/app.js b/app.js\n--- a/app.js\n+++ b/app.js\n@@ -1 +1 @@\n-before\n+after",
                     "truncated": False,
                     "nextCursor": None,
                 }
@@ -286,6 +299,15 @@ class T3(BaseHTTPRequestHandler):
                 "exit": {"_tag": "Success", "value": value},
             }
         ).encode()
+        if packet["tag"] == "terminal.observe":
+            assert packet["payload"]["maxHistoryBytes"] == 8192
+            result = json.dumps(
+                {
+                    "_tag": "Chunk",
+                    "requestId": "1",
+                    "values": [{"type": "snapshot", "snapshot": value}],
+                }
+            ).encode()
         # Exercise ping, fragmented responses and all three payload sizes.
         size = len(result) - 10
         if size < 126:
@@ -302,6 +324,28 @@ class T3(BaseHTTPRequestHandler):
 
     def rpc(self, packet):
         args = packet["payload"]
+        if packet["tag"] == "attachments.createUploadUrl":
+            assert not getattr(self.server, "pending", None)
+            if self.server.sent:
+                image = io.BytesIO()
+                Image.new("RGB", (9, 5), "cyan").save(image, "PNG")
+                self.server.expected = image.getvalue()
+                name, kind, mime = "test.png", "image", "image/png"
+            else:
+                self.server.expected = b"Draft notes"
+                name, kind, mime = "notes.txt", "file", "text/plain"
+            assert args == {
+                "name": name,
+                "type": kind,
+                "mimeType": mime,
+                "sizeBytes": len(self.server.expected),
+            }
+            self.server.pending = args
+            return {
+                "relativeUrl": "/api/attachments/upload/" + name,
+                "attachmentId": "id-" + name,
+                "expiresAt": 9999999999999,
+            }
         if packet["tag"] == "orchestration.getFullThreadDiff":
             assert args == {"threadId": "first:1", "toTurnCount": 3}
             return {
@@ -331,10 +375,13 @@ class T3(BaseHTTPRequestHandler):
                 "truncated": False,
                 "byteLength": 3109,
             }
-        if packet["tag"] in ("terminal.open", "terminal.write"):
+        if packet["tag"] in ("terminal.open", "terminal.observe", "terminal.write"):
             assert args["threadId"] == "first:1" and args["terminalId"] == "fruitbasket"
             if packet["tag"] == "terminal.write":
-                assert args["data"] == "echo fixture\r" and args["expectedPid"] == 27
+                assert (
+                    args["data"] in ("echo fixture\r", "\x03")
+                    and args["expectedPid"] == 27
+                )
                 T3.written = True
                 return None
             return {
@@ -382,13 +429,57 @@ class T3(BaseHTTPRequestHandler):
         if packet["tag"] == "pullRequests.activity":
             assert args == PR_REF
             return {
-                "comments": [{"author": {"login": "demo"}, "body": "Feedback"}],
-                "reviewThreads": [],
+                "comments": [],
+                "reviewThreads": [
+                    {
+                        "id": "tr1",
+                        "path": "app.js",
+                        "line": 1,
+                        "comments": [{"author": {"login": "demo"}, "body": "Feedback"}],
+                    }
+                ],
             }
+        if packet["tag"] == "pullRequests.replyToThread":
+            assert args == {**PR_REF, "threadId": "tr1", "body": "Thread feedback"}
+            assert not getattr(self.server, "replied", False)
+            self.server.replied = True
+            return None
+        if packet["tag"] == "pullRequests.runAction":
+            assert args == {
+                **PR_REF,
+                "action": "merge",
+                "mergeMethod": "squash",
+                "expectedHeadSha": "abc123",
+            }
+            assert self.server.replied and self.server.inline and self.server.reviewed
+            assert not getattr(self.server, "merged", False)
+            self.server.merged = True
+            return None
         if packet["tag"] == "pullRequests.comment":
             assert args == {**PR_REF, "body": "PR feedback"}
             assert not self.server.pr_comment
             self.server.pr_comment = True
+            return None
+        if (
+            packet["tag"] == "pullRequests.submitReview"
+            and args["verdict"] == "comment"
+        ):
+            assert args == {
+                **PR_REF,
+                "verdict": "comment",
+                "body": "",
+                "expectedHeadSha": "abc123",
+                "comments": [
+                    {
+                        "body": "Inline feedback",
+                        "path": "app.js",
+                        "oldPath": "app.js",
+                        "position": {"kind": "added", "newLine": 1},
+                    }
+                ],
+            }
+            assert not getattr(self.server, "inline", False)
+            self.server.inline = True
             return None
         if packet["tag"] == "pullRequests.submitReview":
             assert args == {
@@ -450,10 +541,22 @@ class T3(BaseHTTPRequestHandler):
                 "body": "## Ready\nTests **passed**",
                 "changedFiles": 3,
                 "headSha": "abc123",
-                "viewerPermissions": {"comment": True, "verdicts": ["request-changes"]},
+                "state": "merged" if getattr(self.server, "merged", False) else "open",
+                "viewerPermissions": {
+                    "comment": True,
+                    "verdicts": ["request-changes", "comment"],
+                    "actions": ["merge"],
+                },
+                "mergeCapabilities": {"merge": False, "squash": True, "rebase": False},
                 "capabilities": {
                     "comment": True,
-                    "review": {"verdicts": ["request-changes"]},
+                    "review": {
+                        "verdicts": ["request-changes", "comment"],
+                        "reply": True,
+                        "inlineComment": True,
+                    },
+                    "actions": ["merge"],
+                    "mergeMethods": ["merge", "squash"],
                 },
                 "checks": [{"name": "Build", "status": "success"}],
             }
@@ -538,7 +641,7 @@ class T3(BaseHTTPRequestHandler):
                 "model": "gpt-6-mini",
             }
             assert cmd["initialMessage"]["text"] == cmd["title"] == "Fixture launch"
-            assert cmd["initialMessage"]["attachments"] == []
+            assert cmd["initialMessage"]["attachments"] == [self.server.uploaded]
             assert cmd["commandId"] and cmd["initialMessage"]["messageId"]
             self.server.created = cmd["threadId"]
             return {
@@ -556,6 +659,8 @@ class T3(BaseHTTPRequestHandler):
                 "instanceId": "codex",
                 "model": "gpt-6-mini",
             }
+            assert cmd["attachments"] == [self.server.uploaded]
+            self.server.pending = self.server.uploaded = None
             self.server.sent = cmd["text"]
         else:
             assert (

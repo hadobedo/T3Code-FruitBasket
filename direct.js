@@ -88,6 +88,12 @@ function request(tag,payload){
   const ticket=call('/api/auth/websocket-ticket/rpc').ticket;
   if(!ticket)throw Error('T3 did not issue a ticket.');
   const reply=call('ws',encodeURIComponent(ticket),JSON.stringify({_tag:'Request',id:'1',tag,headers:[],payload}));
+  // Observe sends a snapshot in its first stream chunk. Closing the socket
+  // ends the subscription without reopening a terminated shell.
+  if(tag==='terminal.observe'&&reply.requestId==='1'&&reply._tag==='Chunk'){
+    const item=reply.values?.find(e=>e.type==='snapshot');
+    if(item)return {_tag:'Success',value:item.snapshot};
+  }
   if(reply._tag!=='Exit'||reply.requestId!=='1')throw Error('Unexpected T3 response.');
   return reply.exit;
 }
@@ -102,11 +108,26 @@ export function pullDiff(ref,cursor){
 export function readModels(current,projectId){
   return modelOptions(rpc('server.getConfig',{}),current,projectId);
 }
+// Mint the one-use upload only after the user confirms Send.
+function uploadAttachment(file){
+  if(!file)return [];
+  const {name,sizeBytes,upload}=file;
+  const ext=name.split('.').pop().toLowerCase();
+  const mimeType=({png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',txt:'text/plain',md:'text/markdown',
+    json:'application/json',pdf:'application/pdf',csv:'text/csv'})[ext]||'application/octet-stream';
+  const meta={type:mimeType.startsWith('image/')?'image':'file',name,sizeBytes,mimeType};
+  const {attachmentId,relativeUrl}=rpc('attachments.createUploadUrl',meta);
+  if(!attachmentId||!upload(relativeUrl,mimeType)){
+    if(attachmentId)try{rpc('attachments.delete',{attachmentId});}catch{}
+    throw Error('Upload failed. Message was not sent.');
+  }
+  return [{...meta,id:attachmentId}];
+}
 export function writeDirect(threadId,action,requestId){
   const cmd={threadId,commandId:'fruitbasket:'+requestId,createdBy:'user',creationSource:'mobile'};
   if(action.type==='send'){
     if(action.modelSelection)cmd.modelSelection=action.modelSelection;
-    Object.assign(cmd,{type:'message.dispatch',messageId:'message:'+requestId,text:action.text,attachments:[],
+    Object.assign(cmd,{type:'message.dispatch',messageId:'message:'+requestId,text:action.text,attachments:uploadAttachment(action.file),
       deliveryIntent:'auto',dispatchMode:{type:'start_immediately'}});
   }else{
     const pending=readDirect(threadId,'').approvals.find(a=>a.approvalId===action.approvalId);
@@ -129,7 +150,7 @@ export function draftProviders(projectId){
     instanceId,label:displayName||instanceId,options:modelOptions(config,{instanceId},projectId)
   })).filter(provider=>provider.options.length);
 }
-export function launchThread(draft,text,id){
+export function launchThread(draft,text,id,file){
   if(!id||!draft.project.id||!text.trim())throw Error('Incomplete new thread.');
   const threadId='thread:'+id;
   const title=text.trim().replace(/\s+/g,' ').slice(0,80);
@@ -137,7 +158,7 @@ export function launchThread(draft,text,id){
     commandId:'fruitbasket:'+id,creationSource:'mobile',threadId,projectId:draft.project.id,
     title,generateTitle:true,modelSelection:draft.modelSelection,
     runtimeMode:'approval-required',interactionMode:'default',workspaceStrategy:{type:'root'},
-    initialMessage:{messageId:'message:'+id,text,attachments:[]},
+    initialMessage:{messageId:'message:'+id,text,attachments:uploadAttachment(file)},
   };
   let result;
   try{result=rpc('orchestration.launchThread',payload);}catch{}
