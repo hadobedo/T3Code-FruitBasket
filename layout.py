@@ -12,6 +12,7 @@ app = App(
     author="FruitBasket",
     description="Chat with T3 Code",
     glyph="APP_ICON_CONTACTS_SMALL",
+    icon=os.path.join(os.environ["T3_SOURCE"], "assets/prod/black-ios-1024.png"),
     header=False,
     **look.app_args(),
 )

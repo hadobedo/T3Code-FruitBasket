@@ -8,6 +8,8 @@ include $(FRUITBASKET)/sdk/react-native/app.mk
 export RNPS5
 
 T3_SOURCE ?= $(RNPS5)/src/t3code
+export T3_SOURCE
+$(LAYOUT_OUTPUTS): $(T3_SOURCE)/assets/prod/black-ios-1024.png
 SYMBOLS := $(T3_SOURCE)/apps/mobile/src/components/ui/AppSymbol.android.tsx
 $(B)/icons.h $(B)/icons.json &: $(RN)/icons.py $(SYMBOLS)
 	mkdir -p $(B)

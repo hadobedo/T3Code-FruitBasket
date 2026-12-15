@@ -22,7 +22,7 @@ For one session run `build/t3reader.elf`. To install, use `build/install-t3reade
 
 ## Controls
 
-Open **T3 Code → Open** on the phone.
+Open **T3 Code** on the phone.
 
 - Up and Down select chats across projects. Hold to speed up. L1 and R1 jump six chats or scroll a page in a conversation. Right opens the selection. Left goes back.
 - Threads open at the latest reply. Scroll up to pause updates. Keep pressing Up at the top to load earlier messages. Press Right to return to the latest reply and resume updates.
@@ -77,7 +77,7 @@ The PS5 connects straight to the T3 address you set when building. Keep T3 runni
 **This connection is unencrypted.** Someone who can observe or change LAN traffic could read your messages, steal the token or change a request. The token can operate tasks and change source control, including repositories and pull requests. Use only on a network where you accept that risk. Choose the address when building the app.
 
 1. In T3 Settings → Sharing & access → Authorized clients, create a pairing link with only **View environment**, **Operate tasks**, **View diagnostics** and **Change source control**.
-2. On the phone, open **T3 Code → Open**. Use Up and Down to select a group, Right to open it, then choose a character the same way. Left goes back or erases a character.
+2. On the phone, open **T3 Code**. Use Up and Down to select a group, Right to open it, then choose a character the same way. Left goes back or erases a character.
 3. After all 12 characters, press Right to connect. The code is masked. Revoke **FruitBasket PS5 LAN** in T3 to remove access.
 
 
