@@ -1,0 +1,58 @@
+name: T3 Code for PS5
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '25 6 * * 1'
+permissions:
+  contents: read
+jobs:
+  port:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        upstream: [pinned, main]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: hadobedo/FruitBasket
+          ref: v0.3.0
+          path: FruitBasket
+          persist-credentials: false
+      - name: Select upstream revision
+        run: |
+          echo "FRUITBASKET=$GITHUB_WORKSPACE/FruitBasket" >> "$GITHUB_ENV"
+          if [ "${{ matrix.upstream }}" = main ]; then
+            git ls-remote --exit-code https://github.com/pingdotgg/t3code.git refs/heads/main | cut -f1 > upstream.rev
+          fi
+          cat upstream.rev
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build tools and PS5 SDK
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq build-essential cmake ninja-build clang lld llvm libicu-dev libreadline-dev python3-pil python3-numpy fonts-dejavu-core xxd openssl librsvg2-bin
+          cd "$RUNNER_TEMP"
+          curl -fsSL https://github.com/ps5-payload-dev/sdk/releases/download/v0.50/ps5-payload-sdk.zip -o sdk.zip
+          echo '2993a69e52fea04a32bf1753318fc60b3f918ab635bdf946870e7d1849557bb2  sdk.zip' | sha256sum -c -
+          unzip -q sdk.zip
+          echo "PS5_PAYLOAD_SDK=$RUNNER_TEMP/ps5-payload-sdk" >> "$GITHUB_ENV"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Build SDK and fetch mobile sources
+        run: |
+          bash FruitBasket/sdk/react-native/bootstrap.sh
+          ./setup.sh
+      - name: Test and package
+        run: make test check release
+      - uses: actions/upload-artifact@v4
+        if: matrix.upstream == 'pinned'
+        with:
+          name: t3code-ps5
+          path: build/install-t3reader.elf
+          if-no-files-found: error
