@@ -3,12 +3,62 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      fruitbasket:
+        description: FruitBasket SDK to build against
+        type: choice
+        options: [latest, pinned]
+        default: latest
   schedule:
     - cron: '25 6 * * 1'
 permissions:
   contents: read
+env:
+  # The FruitBasket release this port is built and shipped with.
+  FRUITBASKET_PIN: v0.3.0
 jobs:
+  # Pushes, pull requests and tags use FRUITBASKET_PIN. Scheduled and manual runs use the latest stable
+  # FruitBasket release (never main) to catch breakage early; their builds are never uploaded.
+  sdk:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.fb.outputs.tag }}
+      sha: ${{ steps.fb.outputs.sha }}
+      latest: ${{ steps.fb.outputs.latest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select FruitBasket SDK
+        id: fb
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LATEST: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.fruitbasket != 'pinned') }}
+        run: |
+          if [ "$LATEST" = true ]; then
+            out=$(.github/fruitbasket.sh latest)
+            read -r tag sha <<<"$out"
+            source="latest stable release"
+          elif sha=$(.github/fruitbasket.sh tag "$FRUITBASKET_PIN"); then
+            tag=$FRUITBASKET_PIN
+            source=pin
+          else
+            [ $? = 2 ] || exit 1
+            if [[ $GITHUB_REF == refs/tags/* ]]; then
+              echo "::error title=FruitBasket SDK::FruitBasket $FRUITBASKET_PIN is not published. Release it first, or pin a published version."
+              exit 1
+            fi
+            echo "::warning title=FruitBasket SDK::FruitBasket $FRUITBASKET_PIN is not published yet, so the port was not built."
+            echo "FruitBasket $FRUITBASKET_PIN is not published yet, so the port was not built." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "::notice title=FruitBasket SDK::$tag ($sha) from the $source"
+          echo "FruitBasket SDK: **$tag** \`$sha\` from the $source" >> "$GITHUB_STEP_SUMMARY"
+          { echo "tag=$tag"; echo "sha=$sha"; echo "latest=$LATEST"; } >> "$GITHUB_OUTPUT"
+
   port:
+    needs: sdk
+    if: needs.sdk.outputs.sha != ''
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -21,9 +71,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: hadobedo/FruitBasket
-          ref: v0.3.0
+          ref: ${{ needs.sdk.outputs.sha }}
           path: FruitBasket
           persist-credentials: false
+      - name: Pinned FruitBasket is not behind the latest release
+        if: startsWith(github.ref, 'refs/tags/') && matrix.upstream == 'pinned'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/fruitbasket.sh check-pin FruitBasket
       - name: Select upstream revision
         run: |
           echo "FRUITBASKET=$GITHUB_WORKSPACE/FruitBasket" >> "$GITHUB_ENV"
@@ -51,7 +106,7 @@ jobs:
       - name: Test and package
         run: make test check release
       - uses: actions/upload-artifact@v4
-        if: matrix.upstream == 'pinned'
+        if: matrix.upstream == 'pinned' && needs.sdk.outputs.latest != 'true'
         with:
           name: t3code-ps5
           path: build/install-t3reader.elf
