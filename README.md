@@ -31,4 +31,6 @@ Press Up from the first chat for **New thread**. Left and Right switch tabs. Cro
 
 [Controls and features](docs/guide.md) · [Saved sign-ins](docs/guide.md#remember-this-console) · [Optional workspace access](docs/guide.md#optional-workspace-access) · [Builds and tests](docs/development.md)
 
-Inspired by [@thallescomumh running T3 Code on an Xbox 360](https://x.com/thallescomumh/status/2132348095694569563).
+## Credits
+
+I got the idea from [@thallescomumh’s Xbox 360 demo](https://x.com/thallescomumh/status/2132348095694569563). Check out his ports of [React Native](https://github.com/ThallesP/react-native-xbox-360) and [T3 Code](https://github.com/ThallesP/t3code-360) for the 360.
