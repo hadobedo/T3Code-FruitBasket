@@ -5,6 +5,8 @@ import {dark} from 'mobile-theme.css';
 export const Draft=createContext(null);
 export const useComposerDraft=()=>useContext(Draft);
 export const useComposerDraftResetGeneration=()=>()=>0;
+// Newer T3 edits queued runs in the composer: the fixture never has one.
+export const getQueuedRunEdit=()=>undefined;
 export const createComposerDraftContextHistory=()=>({dispose(){},restore:(_,draft)=>draft});
 export const composerContextImportsAtom={},composerAttachmentUploadsAtom={},rawAudioChoiceAtom=false;
 export const useAtomValue=value=>value;

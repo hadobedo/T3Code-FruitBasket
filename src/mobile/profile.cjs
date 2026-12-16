@@ -4,9 +4,12 @@ module.exports = root => {
   const feed = require('../feed/profile.cjs')(root);
   const composer = require('../composer/profile.cjs')(root);
   const modules = {...home.modules,...composer.modules,...feed.modules};
+  // Upstream's Android row look, under either name (mobile.cjs maps both when
+  // T3 drops "v2"), and the PS5 rows (home/appearance.js) in its place.
   const appearance='apps/mobile/src/features/threads/thread-list-v2-row-appearance';
   modules['fruitbasket/android-row']=modules[appearance];
-  modules[appearance]=path.join(__dirname,'../home/appearance.js');
+  for(const name of [appearance,appearance.replace('thread-list-v2-','thread-list-')])
+    modules[name]=path.join(__dirname,'../home/appearance.js');
   modules["@t3tools/shared/sidebarRowLayout"]=root+"/packages/shared/src/sidebarRowLayout.ts";
   for(const file of ["usageMerge","usageFormat"])
     modules["packages/shared/src/"+file]=root+"/packages/shared/src/"+file+".ts";

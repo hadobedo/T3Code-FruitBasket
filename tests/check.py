@@ -365,11 +365,15 @@ if __name__ == "__main__":
         # Up, Up: New thread, then the header's filter button; Down, Down back.
         assert step(1) == new_thread and step(1) == header
         assert step(2) == new_thread and step(2) == home
-        # R1 to Pulls, R1 to Usage; R1 and Right stay on Usage, the last tab
-        # (no wrap to Chats). L1 and Left walk back.
+        # R1 to Pulls, R1 to Usage; R1 or Right past Usage, the last list,
+        # opens Settings, where R1 stays and L1 comes back (no wrap to
+        # Chats). L1 and Left walk back.
         tab_refs = [step(2, scroll=2) for _ in range(2)]
         assert len({home, *tab_refs}) == 3
-        assert step(2, scroll=2) == tab_refs[1] and step(4) == tab_refs[1]
+        past_usage = step(2, scroll=2)
+        assert past_usage not in (home, *tab_refs) and step(2, scroll=2) == past_usage
+        assert step(1, scroll=2) == tab_refs[1]
+        assert step(4) == past_usage and step(1, scroll=2) == tab_refs[1]
         assert step(1, scroll=2) == tab_refs[0] and step(3) == home
 
         # The bar: Down past the last chat (Down stays there). Right walks
@@ -448,8 +452,10 @@ if __name__ == "__main__":
         step(2)
         month = step(4, "usage-month")
         assert month != usage
-        # Each tab keeps its list, row and period.
-        assert step(2, scroll=2) == month
+        # Each tab keeps its list, row and period: R1 opens Settings, L1
+        # comes back to Usage as it was.
+        assert step(2, scroll=2) == on_settings
+        assert step(1, scroll=2) == month
         step(1, scroll=2)
         assert step(1, scroll=2) == home
         second = step(2)

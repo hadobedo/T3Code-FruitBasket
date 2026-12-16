@@ -19,7 +19,13 @@ must come back at once with the tab's header, bar and Loading (Refreshing over
 a list it keeps) and no request, then do the one read, in the idle frame after
 it or off the renderer with idle frames staying quick, and end on the answer.
 A pull request detail is read once per Cross, the same way. The header picker
-opens on the current list. Synthetic data only; screenshots go to
+opens on the current list.
+
+Chats refreshes itself while it shows (direct.js's pollChats): idle frames on
+Chats read the chat list off the renderer, at most once every 2.5 s, and
+Chats looks the same while they run. Those reads are counted apart from the
+Pulls reads above: none while another tab shows, and a refresh from Chats'
+filters is one read. Synthetic data only; screenshots go to
 $TMPDIR/t3-tabs-*."""
 
 import os
@@ -70,7 +76,13 @@ os.environ.setdefault("T3_TEST_UPLOADS", str(work))
 
 
 def requests():
-    return [r for r in log.read_text().split("\n")[:-1] if r != "issues"]
+    """Pulls' list and detail reads, in order."""
+    return [r for r in log.read_text().split("\n")[:-1] if r != "issues" and not r.startswith("shell")]
+
+
+def shells():
+    """When each chat list read came in (time.monotonic, shared with the fixture)."""
+    return [float(r.split()[1]) for r in log.read_text().split("\n")[:-1] if r.startswith("shell ")]
 
 
 def issue_reads():
@@ -209,12 +221,14 @@ try:
         app.key(RIGHT)
     app.key(RIGHT)
     chats = app.key(RIGHT, "chats")  # Keep sign-in? Not now
-    assert requests() in (["shell"], ["shell", "list 1"]), requests()
+    assert requests() in ([], ["list 1"]), requests()
+    assert len(shells()) == 1, "sign-in read the chat list %d times" % len(shells())
 
     # 0. Once Chats shows, Pulls' open list starts reading by itself, off the
     # renderer (ahead.js): idle frames stay quick and show Chats as it was
     # while T3 holds the list back. This read's connection drops: nothing
-    # shows, and it is never retried behind Chats.
+    # shows, and it is never retried behind Chats. Chats' own refresh reads
+    # the chat list on those idle frames too, just as quietly.
     deadline = time.monotonic() + 10 * DELAY
     while "list 1" not in requests():
         assert time.monotonic() < deadline, "Pulls did not start reading behind Chats"
@@ -226,39 +240,45 @@ try:
     for _ in range(3):
         frame, took = app.timed(IDLE)
         assert took < DELAY / 2 and frame.tobytes() == chats.tobytes(), "the dropped read changed Chats"
-    assert requests() == ["shell", "list 1"], requests()
+    assert requests() == ["list 1"], requests()
+    live = shells()[1:]
+    assert live, "Chats did not refresh itself on idle frames"
+    # The fixture answers one request at a time, so a chat list read that
+    # came in behind a held-back Pulls list is logged up to DELAY late.
+    gaps = [b - a for a, b in zip(live, live[1:])]
+    assert all(g > 2.5 - DELAY - 0.3 for g in gaps), "Chats refreshed faster than every 2.5 s: %s" % gaps
 
     app.loading_frame = app.loading_header = None
     # Chats is the first tab: L1 and Left stay put, with no request.
     assert app.key(L1).tobytes() == chats.tobytes() and app.key(LEFT).tobytes() == chats.tobytes()
-    assert requests() == ["shell", "list 1"], requests()
+    assert requests() == ["list 1"], requests()
 
     # 1. R1 from the list (the read behind Chats failed, so Pulls reads in
     # front), the connection drops: still Pulls, with the reason.
     lost = app.opens(R1, "pulls-lost")
-    assert requests()[2:] == ["list 2"], requests()
+    assert requests()[1:] == ["list 2"], requests()
     assert header(lost) != header(chats), "R1 kept the Chats header"
     assert bar(lost) != bar(chats), "R1 left Chats selected in the bar"
 
     # 2. Cross retries the same list: T3 can't read the host.
     unreadable = app.opens(CROSS, "pulls-unreadable")
-    assert requests()[3:] == ["list 3"], requests()
+    assert requests()[2:] == ["list 3"], requests()
     assert header(unreadable) == header(lost) and bar(unreadable) == bar(lost)
     assert unreadable.tobytes() != lost.tobytes(), "the retry showed the same notice"
 
     # 3. Circle goes back to Chats as it was, with no request.
     back = app.key(CIRCLE, "back")
     assert back.tobytes() == chats.tobytes(), "Circle did not return to Chats"
-    assert len(requests()) == 4, requests()
+    assert len(requests()) == 3, requests()
 
     # 4. Right (like R1) again: no repositories. A failed Pulls is read again,
     # never reused. Left from it is Chats, with no request.
     empty = app.opens(RIGHT, "pulls-empty")
-    assert requests()[4:] == ["list 4"], requests()
+    assert requests()[3:] == ["list 4"], requests()
     assert header(empty) == header(lost) and bar(empty) == bar(lost)
     assert empty.tobytes() not in (lost.tobytes(), unreadable.tobytes())
     assert app.key(LEFT).tobytes() == chats.tobytes()
-    assert len(requests()) == 5, requests()
+    assert len(requests()) == 4, requests()
 
     # 5. Through the bar: Down past the last chat reaches it (on Chats); Down
     # stays, Up goes back to that row. Right to Pulls, Cross opens it: the
@@ -274,32 +294,35 @@ try:
     assert app.key(DOWN).tobytes() == bar_chats.tobytes()
     app.key(RIGHT, "bar-pulls")
     assert app.key(CROSS).tobytes() == empty.tobytes()
-    assert len(requests()) == 5, requests()
+    assert len(requests()) == 4, requests()
     app.key(DOWN, "bar-active")
     pulls = app.opens(CROSS, "pulls")
-    assert requests()[5:] == ["list 5"], requests()
+    assert requests()[4:] == ["list 5"], requests()
     assert header(pulls) == header(lost) and bar(pulls) == bar(lost)
 
     # 6. A working Pulls is kept: Chats (on the row it was left on) and back
-    # again reads nothing.
+    # again reads nothing. From here to 11 Chats only shows between presses,
+    # never for an idle frame, and no other tab refreshes it: no chat list
+    # read at all.
+    chat_reads = len(shells())
     assert app.key(L1).tobytes() == last.tobytes()
     assert app.key(R1).tobytes() == pulls.tobytes()
-    assert len(requests()) == 6, requests()
+    assert len(requests()) == 5, requests()
 
     # 7. The pull request fails to open (Cross, once): Left returns to Pulls
     # (not Chats) with no request; Right on the error reloads the list (a
     # read, never a write).
     failed = app.detail("detail-failed")
-    assert requests()[6:] == ["detail 1"], requests()
+    assert requests()[5:] == ["detail 1"], requests()
     assert failed.tobytes() != pulls.tobytes()
     assert app.key(LEFT, "detail-back").tobytes() == pulls.tobytes()
-    assert len(requests()) == 7, requests()
+    assert len(requests()) == 6, requests()
     app.detail("detail-failed-again")
-    assert requests()[7:] == ["detail 2"], requests()
+    assert requests()[6:] == ["detail 2"], requests()
     assert app.opens(RIGHT, "detail-retry", kept=pulls).tobytes() == pulls.tobytes()
-    assert requests()[8:] == ["list 6"], requests()
+    assert requests()[7:] == ["list 6"], requests()
     app.detail("detail")
-    assert requests()[9:] == ["detail 3"], requests()
+    assert requests()[8:] == ["detail 3"], requests()
     assert app.key(LEFT).tobytes() == pulls.tobytes()
     assert app.key(L1).tobytes() == last.tobytes()
 
@@ -371,7 +394,7 @@ try:
     app.key(UP, "picker-pulls")
     assert app.key(CROSS).tobytes() == pulls.tobytes(), "the picker did not return to the kept Pulls"
     assert issue_reads() == issues + 1 and len(requests()) == lists, requests()
-    assert "shell" not in requests()[1:], requests()
+    assert len(shells()) == chat_reads, "the chat list was read away from Chats"
 
     # 11. Refreshing Chats should not throw away a successful, recent Pulls
     # list. Chats' filters: Up to New thread, Up to the filter button, Cross,
@@ -381,18 +404,21 @@ try:
         app.key(UP)
     for k in (UP, UP, CROSS, UP, CROSS):
         app.key(k)
-    assert requests()[lists:] == ["shell"], requests()
+    assert len(shells()) == chat_reads + 1, "the refresh read the chat list %d times" % (len(shells()) - chat_reads)
+    assert len(requests()) == lists, requests()
     assert app.key(R1).tobytes() == pulls.tobytes()
-    assert requests()[lists:] == ["shell"], requests()
+    assert len(requests()) == lists, requests()
     # Pulls' filters (Up to the chips, Cross on Filters), Up to Refresh.
     app.key(UP)
     app.key(CROSS)
     app.key(UP)
     assert app.opens(CROSS, "pulls-refresh", kept=pulls).tobytes() == pulls.tobytes()
-    assert requests()[lists:] == ["shell", "list 7"], requests()
+    assert requests()[lists:] == ["list 7"], requests()
+    assert len(shells()) == chat_reads + 1, "Pulls' refresh read the chat list"
     print("Pulls tabs: lost, unreadable, empty and failed detail all keep Pulls; Circle and Left go back;"
           " Loading shows at once, one read per press, a press on Loading waits for it;"
-          " tabs stop at Chats and go past Usage only to Settings; the shared slot keeps Issues once picked")
+          " tabs stop at Chats and go past Usage only to Settings; the shared slot keeps Issues once picked;"
+          " Chats refreshes itself only while it shows, at most every 2.5 s")
 finally:
     for child in children:
         child.kill()

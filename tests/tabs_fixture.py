@@ -5,7 +5,7 @@ Chats (ahead.js), a dropped connection again (Connection lost), T3's typed
 failure for a host it can't read (with its empty listResult), an empty list
 with no repositories, then the usual one pull request. The first two pullRequests.detail
 reads are T3's operation failure. Every list, detail and chat list read is logged, one line
-each, to T3_TABS_LOG. T3_TABS_DELAY (seconds, default 0) holds every list answer back
+each, to T3_TABS_LOG (a chat list read with the time it came in). T3_TABS_DELAY (seconds, default 0) holds every list answer back
 that long, like a slow T3 host."""
 
 import http.server
@@ -40,7 +40,8 @@ class Server(http.server.HTTPServer):
         class Tabs(handler):
             def do_GET(self):
                 if self.path.startswith("/api/orchestration/shell?"):
-                    note("shell")
+                    # When: tabs_check.py tells Chats' live refresh apart.
+                    note("shell %.3f" % time.monotonic())
                 return super().do_GET()
 
             def exit(self, packet, value):
