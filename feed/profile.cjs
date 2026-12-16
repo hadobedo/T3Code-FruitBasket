@@ -5,7 +5,6 @@ module.exports = (root) => {
   const src = 'apps/mobile/src/';
   for (const name of [
     'features/threads/ThreadFeed.tsx',
-    'features/threads/CollapsibleUserMessageBody.tsx',
     'features/threads/pending-thread-feed.ts',
     'features/threads/thread-feed-scroll-position.ts',
     'features/threads/thread-feed-item-size.ts',
@@ -20,6 +19,9 @@ module.exports = (root) => {
     'lib/wideMarkdownBlocks.ts',
   ])
     modules[src + name.replace(/\.tsx?$/, '')] = root + '/' + src + name;
+  // Long user messages stay whole (collapsible.jsx): upstream's fold needs
+  // react-native-svg.
+  modules[src + 'features/threads/CollapsibleUserMessageBody'] = path.join(__dirname, 'collapsible.jsx');
   modules['gt-react-native'] = path.join(__dirname, 'translations.js');
   for (const key of [
     'packages/client-runtime/src/turnFoldReplies.ts',

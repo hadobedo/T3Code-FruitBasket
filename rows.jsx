@@ -8,7 +8,14 @@ import {dark as theme} from 'mobile-theme.css';
 const getThreadListV2RowAppearance=appearanceApi.getThreadListV2RowAppearance??appearanceApi.getThreadListRowAppearance;
 const THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME=appearanceApi.THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME??appearanceApi.THREAD_LIST_ROW_CONTENT_CLASS_NAME;
 const colors=Object.fromEntries(Object.entries(theme).map(([key,value])=>[key.slice(8),value]));
-StyleSheet.setTheme({...colors,separator:colors.border},{'font-t3-bold':{fontWeight:'bold'}});
+// The mobile theme uses OKLCH for these accents. The phone reads hex.
+const badges={'adaptive-emerald-600-400':'#00d492','adaptive-violet-600-400':'#a684ff','adaptive-rose-600-400':'#ff637e'};
+const classes={'font-t3-bold':{fontWeight:'bold'}};
+for(const [name,color] of Object.entries(badges)){
+  classes['text-'+name]={color};
+  classes['accent-'+name]={color};
+}
+StyleSheet.setTheme({...colors,separator:colors.border},classes);
 const layout=withoutSidebarRowItem(resolveSidebarRowLayout({},MOBILE_DEFAULT_STORED_LAYOUT),'terminals');
 const metrics={projectIconSize:17,machineIconSize:11,titleLineHeight:16,metadataLineHeight:13};
 function age(time){

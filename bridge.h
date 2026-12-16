@@ -1,24 +1,62 @@
 #include "direct.h"
+#include "async.h"
 #include "upload.h"
 #include "attachment-preview.h"
 static void installReader(facebook::jsi::Runtime &rt) {
   namespace js = facebook::jsi;
   auto request = js::Function::createFromHostFunction(
-      rt, js::PropNameID::forAscii(rt, "directT3"), 3,
+      rt, js::PropNameID::forAscii(rt, "directT3"), 4,
       [](js::Runtime &rt, const js::Value &, const js::Value *args,
          size_t n) -> js::Value {
-        if (n != 3 || !args[0].isString() || !args[1].isString() ||
-            !args[2].isString())
+        // The optional fourth argument is the session's scheme: "DPoP" signs
+        // the request with this device's key, anything else is Bearer.
+        if (n < 3 || n > 4 || !args[0].isString() || !args[1].isString() ||
+            !args[2].isString() || (n == 4 && !args[3].isString()))
           return js::Value::undefined();
         auto path = args[0].asString(rt).utf8(rt),
              key = args[1].asString(rt).utf8(rt),
-             body = args[2].asString(rt).utf8(rt);
+             body = args[2].asString(rt).utf8(rt),
+             scheme = n == 4 ? args[3].asString(rt).utf8(rt) : std::string();
         reader::Socket socket;
         return js::String::createFromUtf8(
-            rt, path == "ws" ? socket.dispatch(key, body)
-                             : socket.http(path, key, body));
+            rt, path == "ws" ? socket.dispatch(key, body, scheme)
+                             : socket.http(path, key, body, scheme));
       });
   rt.global().setProperty(rt, "directT3", std::move(request));
+  // async.h: the ticket POST and the Pulls list read, off the renderer.
+  // t3AsyncStart takes directT3's arguments: true once started, false when
+  // the request may not go this way or a job is already in the slot.
+  // t3AsyncPoll: null until done, then directT3's raw string, once.
+  // t3AsyncDrop: forgets the job, pending or done, and stops it.
+  auto asyncStart = js::Function::createFromHostFunction(
+      rt, js::PropNameID::forAscii(rt, "t3AsyncStart"), 4,
+      [](js::Runtime &rt, const js::Value &, const js::Value *args,
+         size_t n) -> js::Value {
+        if (n != 4 ||
+            !std::all_of(args, args + n, [](auto &a) { return a.isString(); }))
+          return false;
+        auto arg = [&](size_t i) { return args[i].asString(rt).utf8(rt); };
+        return reader::async::start(arg(0), arg(1), arg(2), arg(3));
+      });
+  rt.global().setProperty(rt, "t3AsyncStart", std::move(asyncStart));
+  auto asyncPoll = js::Function::createFromHostFunction(
+      rt, js::PropNameID::forAscii(rt, "t3AsyncPoll"), 0,
+      [](js::Runtime &rt, const js::Value &, const js::Value *,
+         size_t) -> js::Value {
+        auto result = reader::async::poll();
+        if (!result)
+          return js::Value::null();
+        return js::String::createFromUtf8(rt, *result);
+      });
+  rt.global().setProperty(rt, "t3AsyncPoll", std::move(asyncPoll));
+  auto asyncDrop = js::Function::createFromHostFunction(
+      rt, js::PropNameID::forAscii(rt, "t3AsyncDrop"), 0,
+      [](js::Runtime &, const js::Value &, const js::Value *,
+         size_t) -> js::Value {
+        reader::async::drop();
+        return js::Value::undefined();
+      });
+  rt.global().setProperty(rt, "t3AsyncDrop", std::move(asyncDrop));
 #ifdef RN_THUMBNAILS
   auto document = js::Function::createFromHostFunction(
       rt, js::PropNameID::forAscii(rt, "t3Document"), 2,

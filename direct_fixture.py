@@ -1,9 +1,11 @@
 """Loopback T3 fixture. No live endpoints, pairing grants or external network."""
 
 import base64
+from datetime import date, timedelta
 import hashlib
 import io
 import json
+import os
 import struct
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -18,6 +20,14 @@ PR_REF = {
 }
 
 
+def links(state, count):
+    return [{"number": n, "host": "github.com", "repository": "studio/app",
+             "url": f"https://github.com/studio/app/pull/{n}", "stack": None,
+             "linkedAt": "2026-12-01T00:00:00Z", "source": "manual",
+             "snapshot": {"state": state, "headBranch": f"feature-{n}", "baseBranch": "main"}}
+            for n in range(1, count + 1)]
+
+
 class T3(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -30,11 +40,56 @@ class T3(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
+    def revoked(self):
+        # session_check.py creates this file to act as T3 after the client was
+        # revoked or its session expired: every bearer request gets 401.
+        flag = os.environ.get("T3_TEST_REVOKED")
+        if "Authorization" not in self.headers or not flag or not os.path.exists(flag):
+            return False
+        self.send_response(401)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+        return True
+
     def auth(self):
-        assert self.headers["Authorization"] == "Bearer fixture"
+        if self.server.dpop:
+            # T3_TEST_DPOP=1: a T3 that binds sessions to the device key. The
+            # proofs themselves are checked against upstream code by
+            # signin_fixture_test.cpp; here only their presence.
+            scheme, token = self.headers["Authorization"].split(" ")
+            assert scheme == "DPoP" and token == self.server.token
+            assert self.headers["DPoP"].count(".") == 2
+        else:
+            assert self.headers["Authorization"] == "Bearer fixture"
         assert self.headers["x-t3-orchestration-protocol"] == "2"
 
+    def renewal(self, data):
+        # Renewal trades the current (or an older) token of the same session.
+        assert self.server.dpop and self.headers["DPoP"].count(".") == 2
+        assert "scope" not in data and data["subject_token"][0].startswith("fixture-dpop-")
+        flag = os.environ.get("T3_TEST_REVOKED")
+        if flag and os.path.exists(flag):
+            raw = b'{"code":"auth_invalid","reason":"invalid_credential","credentialFailureReason":"session_revoked"}'
+            self.send_response(401)
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+            return
+        self.server.renewals += 1
+        self.server.token = "fixture-dpop-%d" % self.server.renewals
+        self.reply(
+            {
+                "access_token": self.server.token,
+                "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
+                "token_type": "DPoP",
+                "expires_in": 3600,
+                "scope": self.server.scope,
+            }
+        )
+
     def do_POST(self):
+        if self.revoked():
+            return
         if self.path.startswith("/api/attachments/upload/"):
             assert "Authorization" not in self.headers
             name = self.server.pending["name"]
@@ -67,6 +122,10 @@ class T3(BaseHTTPRequestHandler):
             data = urllib.parse.parse_qs(
                 self.rfile.read(int(self.headers["Content-Length"])).decode()
             )
+            if data["subject_token_type"] == [
+                "urn:ietf:params:oauth:token-type:access_token"
+            ]:
+                return self.renewal(data)
             assert data["subject_token"] in (["A" * 12], ["B" * 12])
             extra = " settings:write" if data["subject_token"] == ["B" * 12] else ""
             base = "orchestration:read orchestration:operate diagnostics:read source-control:write"
@@ -74,10 +133,19 @@ class T3(BaseHTTPRequestHandler):
                 [base],
                 [base + " filesystem:read terminal:read terminal:operate"],
             )
+            # The app always offers a proof; older T3 ignores it and
+            # issues Bearer, which is what this fixture does by default.
+            assert self.headers["DPoP"].count(".") == 2
+            dpop = self.server.dpop and not extra
+            if dpop:
+                self.server.renewals = 0
+                self.server.token = "fixture-dpop-0"
+                self.server.scope = data["scope"][0]
             self.reply(
                 {
-                    "access_token": "wrong" if extra else "fixture",
-                    "token_type": "Bearer",
+                    "access_token": "wrong" if extra else self.server.token if dpop else "fixture",
+                    "token_type": "DPoP" if dpop else "Bearer",
+                    "expires_in": 3600,
                     "scope": data["scope"][0] + extra,
                 }
             )
@@ -87,6 +155,8 @@ class T3(BaseHTTPRequestHandler):
             self.reply({"ticket": "sample ticket"})
 
     def do_GET(self):
+        if self.revoked():
+            return
         if self.path == "/api/assets/test/readme.md":
             assert "Authorization" not in self.headers
             body = (
@@ -116,7 +186,7 @@ class T3(BaseHTTPRequestHandler):
         if self.path.startswith("/api/orchestration/shell?"):
             self.reply(
                 {
-                    "environment": {"name": "studio-pc"},
+                    "environment": {"name": "studio-archlinux-pc"},
                     "projects": [
                         {"id": "p", "title": "FruitBasket"},
                         {"id": "q", "title": "Canvas"},
@@ -125,6 +195,8 @@ class T3(BaseHTTPRequestHandler):
                         {
                             "id": "first:1",
                             "title": "Phone layout",
+                            "pullRequests": links("open", 4),
+                            "pinnedAt": "2026-12-01",
                             "modelSelection": {"model": "gpt-6", "provider": "codex"},
                             "status": "running",
                             "projectId": "p",
@@ -133,6 +205,8 @@ class T3(BaseHTTPRequestHandler):
                         {
                             "id": "next",
                             "title": "Release checklist",
+                            "pullRequests": links("merged", 13),
+                            "modelSelection": {"instanceId": "claudeAgent", "model": "sonnet"},
                             "projectId": "q",
                             "pendingRuntimeRequest": {"id": "demo"},
                         },
@@ -202,6 +276,11 @@ class T3(BaseHTTPRequestHandler):
             )
             return
         assert self.path == prefix + "bounded?deferWork=1&pruneOffWindowMessages=1"
+        # fold_check.py: the first chat's page from a JSON file instead.
+        if os.environ.get("T3_TEST_THREAD"):
+            with open(os.environ["T3_TEST_THREAD"]) as f:
+                self.reply(json.load(f))
+            return
         s = self.server
         s.reads += 1
         items = [
@@ -273,7 +352,11 @@ class T3(BaseHTTPRequestHandler):
         )
 
     def operation(self):
-        assert self.path == "/ws?orchestrationProtocol=2&wsTicket=sample%20ticket"
+        ws = "/ws?orchestrationProtocol=2&wsTicket=sample%20ticket"
+        if self.server.dpop:
+            assert self.path.startswith(ws + "&dpop=") and self.path.count(".") == 2
+        else:
+            assert self.path == ws
         key = self.headers["Sec-WebSocket-Key"]
         digest = hashlib.sha1(
             (key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()
@@ -296,7 +379,7 @@ class T3(BaseHTTPRequestHandler):
             {
                 "_tag": "Exit",
                 "requestId": "1",
-                "exit": {"_tag": "Success", "value": value},
+                "exit": self.exit(packet, value),
             }
         ).encode()
         if packet["tag"] == "terminal.observe":
@@ -321,6 +404,10 @@ class T3(BaseHTTPRequestHandler):
         )
         self.rfile.read(12)
         self.close_connection = True
+
+    def exit(self, packet, value):
+        # tabs_fixture.py swaps in T3's typed failures.
+        return {"_tag": "Success", "value": value}
 
     def rpc(self, packet):
         args = packet["payload"]
@@ -399,19 +486,20 @@ class T3(BaseHTTPRequestHandler):
                         "status": "ok",
                         "distinctSessions": 1,
                         "fingerprint": {
-                            "provider": "codex",
+                            "provider": provider,
                             "hostId": "pc",
                             "resolvedHomePath": "home",
                         },
                     }
+                    for provider in ("codex", "claude", "opencode")
                 ],
                 "buckets": [
                     {
-                        "provider": "codex",
-                        "model": "gpt-6",
-                        "day": args["untilDay"],
+                        "provider": provider,
+                        "model": model,
+                        "day": (date.fromisoformat(args["untilDay"]) - timedelta(days=offset)).isoformat(),
                         "totals": {
-                            "uncachedInputTokens": 1000,
+                            "uncachedInputTokens": units * 1000,
                             "cachedInputTokens": 500,
                             "cacheCreationTokens": 0,
                             "outputTokens": 200,
@@ -419,11 +507,18 @@ class T3(BaseHTTPRequestHandler):
                         },
                         "records": 1,
                         "sessions": 1,
-                        "costUsd": 1.25,
+                        "costUsd": price * units,
                         "cacheSavingsUsd": 0,
                         "costSource": "providerReported",
-                        "unpricedRecords": 0,
+                        "unpricedRecords": int(provider == "opencode"),
                     }
+                    for provider, model, price, counts in [
+                        ("codex", "gpt-6", 1.25, [4, 2, 6, 2, 4, 3, 1]),
+                        ("claude", "sonnet", 2.5, [1, 3, 2, 1, 1, 2, 2]),
+                        ("opencode", "local", 0.45, [3, 1, 2, 3, 1, 2, 1]),
+                    ]
+                    for offset, units in enumerate(counts)
+                    if offset <= (date.fromisoformat(args["untilDay"]) - date.fromisoformat(args["sinceDay"])).days
                 ],
             }
         if packet["tag"] == "pullRequests.activity":
@@ -610,6 +705,12 @@ class T3(BaseHTTPRequestHandler):
             return {
                 "providers": [
                     {
+                        "usageLimits": {"windows": [
+                            {"label": "Session", "usedPercent": 26},
+                            {"label": "Weekly · Fable", "usedPercent": 77,
+                             "resetsAt": (date.today() + timedelta(days=6)).isoformat() + "T00:00:00Z"},
+                            {"label": "Code review", "usedPercent": 96},
+                        ]},
                         "driver": "codex",
                         "instanceId": "codex",
                         "enabled": True,
@@ -671,11 +772,20 @@ class T3(BaseHTTPRequestHandler):
         return {"sequence": 42}
 
 
-with HTTPServer(("127.0.0.1", 43774), T3) as server:
+# T3_TEST_PORT moves it (the checks pick a free port; the app reads the same).
+with HTTPServer(("127.0.0.1", int(os.environ.get("T3_TEST_PORT", 43774))), T3) as server:
     server.closed = server.reviewed = server.pr_comment = False
     server.commented = False
     server.created = None
     server.reads = 0
     server.approved = False
     server.sent = ""
+    server.dpop = os.environ.get("T3_TEST_DPOP") == "1"
+    server.token, server.renewals = "fixture", 0
+    # What the paired session was granted; a restarted fixture assumes the
+    # desktop test build's scopes (workspace access on).
+    server.scope = (
+        "orchestration:read orchestration:operate diagnostics:read source-control:write"
+        " filesystem:read terminal:read terminal:operate"
+    )
     server.serve_forever()

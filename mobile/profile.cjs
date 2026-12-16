@@ -4,6 +4,9 @@ module.exports = root => {
   const feed = require('../feed/profile.cjs')(root);
   const composer = require('../composer/profile.cjs')(root);
   const modules = {...home.modules,...composer.modules,...feed.modules};
+  const appearance='apps/mobile/src/features/threads/thread-list-v2-row-appearance';
+  modules['fruitbasket/android-row']=modules[appearance];
+  modules[appearance]=path.join(__dirname,'../home/appearance.js');
   modules["@t3tools/shared/sidebarRowLayout"]=root+"/packages/shared/src/sidebarRowLayout.ts";
   for(const file of ["usageMerge","usageFormat"])
     modules["packages/shared/src/"+file]=root+"/packages/shared/src/"+file+".ts";
@@ -12,6 +15,13 @@ module.exports = root => {
   for(const file of ["features/pull-requests/PullRequestListRow.tsx","features/pull-requests/pullRequestStatus.ts",
     "features/pull-requests/pullRequestList.ts","features/pull-requests/pullRequestGlyphs.ts","lib/changeRequestTerm.ts"])
     modules["apps/mobile/src/"+file.replace(/\.tsx?$/,"")]=root+"/apps/mobile/src/"+file;
+  modules['apps/mobile/src/state/thread-pr-presentation']=root+'/apps/mobile/src/state/thread-pr-presentation.ts';
+  modules['@t3tools/client-runtime/thread-pull-requests']=path.join(__dirname,'thread-links.js');
+  modules['@t3tools/source-control-core/shared/threadPullRequests']=root+'/packages/source-control-core/src/shared/threadPullRequests.ts';
+  for(const file of ['git','threadPullRequests'])
+    modules['@t3tools/shared/'+file]=root+'/packages/shared/src/'+file+'.ts';
+  modules['@t3tools/client-runtime/source-control-clients']=path.join(__dirname,'forge.js');
+  home.packages.push('effect/Array','effect/Result');
   const workspace='apps/mobile/src/features/layout/workspace/';
   for(const file of ['AndroidWorkspaceNavigation.android.tsx','navigation-tab-order.ts',
     'workspace-tabs-state.ts','floating-workspace-tabs.ts','android-workspace-navigation-colors.ts'])

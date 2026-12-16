@@ -64,6 +64,4 @@ export const getComposerDraftSnapshot=()=>({context:[],attachments:[]});
 export const setComposerDraftContext=(_,context)=>{if(context.length) unsupported();};
 export const appendComposerDraftAttachments=(_,items)=>{if(items.length) unsupported();};
 export {ProviderInstanceIcon,providerInstanceNameLabel} from '../platform';
-export function ProviderIcon({provider,size}){
-  return <Text style={{fontSize:12,lineHeight:size,color:'#ececec'}}>{provider[0].toUpperCase()}</Text>;
-}
+export {ProviderIcon} from "../providers";

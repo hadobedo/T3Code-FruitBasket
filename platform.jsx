@@ -8,10 +8,7 @@ export function ProjectFavicon({projectTitle,size}){
     <Text style={{fontSize:10,color:'#5edbb8',textAlign:'center'}}>{projectTitle.slice(0,2).toUpperCase()}</Text>
   </View>;
 }
-export function ProviderInstanceIcon({provider}){
-  return <Text style={{fontSize:10,color:'#c9a08e'}}>{provider.slice(0,8)}</Text>;
-}
-export const ProviderIcon=ProviderInstanceIcon;
+export {ProviderIcon,ProviderInstanceIcon} from "./providers";
 export {plural,part,select} from 'gt-i18n';
 export function T({children}){return children;}
 export function providerInstanceNameLabel(instance){return instance.displayName;}

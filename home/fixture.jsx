@@ -1,6 +1,7 @@
 // Phone workspace hooks shared with the offline mount test.
-import { createContext } from 'react';
-import { FlatList } from 'react-native';
+import { createContext, useContext, cloneElement, useState } from 'react';
+import { FlatList, View } from 'react-native';
+import { presentThreadLinkedPullRequests } from 'apps/mobile/src/state/thread-pr-presentation';
 import { dark } from 'mobile-theme.css';
 import {
   resolveSidebarRowLayout,
@@ -41,8 +42,31 @@ export const GestureDetector = ({ children }) => children,
   SwipeableScrollGateProvider = GestureDetector,
   useNativeGesture = none,
   useSwipeableScrollGate = () => ({ swipeEnabled: false }),
-  useHoverGesture = () => ({ hovered: false }),
-  AnimatedLegendList = FlatList;
+  useHoverGesture = () => ({ hovered: false });
+
+// Keep the controller's order: Home otherwise re-sorts each small window.
+// A single LAN server still needs a machine label on the phone.
+export function AnimatedLegendList({data,renderItem,keyExtractor,ref,style}){
+  const {threads,machine,selectedThreadKey}=useContext(NativePrimaryColumnContext);
+  const order=new Map(threads.map((t,i)=>[t.id,i]));
+  const items=[...data].sort((a,b)=>order.get(a.item?.thread?.id)-order.get(b.item?.thread?.id));
+  // Wrapped titles change row heights. Scroll only enough to reveal focus.
+  const [height,setHeight]=useState(0);
+  const [bottom,setBottom]=useState(0);
+  return <View style={[style,{flex:1,overflow:'hidden'}]} onLayout={e=>setHeight(e.nativeEvent.layout.height)}>
+    <FlatList ref={ref} data={items} initialNumToRender={items.length}
+      contentContainerStyle={{marginTop:height?Math.min(0,height-bottom):0}}
+      keyExtractor={keyExtractor} renderItem={props=>{
+        const row=renderItem(props);
+        if(props.item.type!=='v2-thread')return row;
+        const selected=scopedKey(props.item.item.thread)===selectedThreadKey;
+        return <View key={selected?'focused':'row'} onLayout={selected?e=>{
+          const box=e.nativeEvent.layout;
+          setBottom(box.y+box.height);
+        }:undefined}>{cloneElement(row,{environmentLabel:machine,environmentMachine:'desktop'})}</View>;
+      }}/>
+  </View>;
+}
 export const useAtomValue = (value, select) => (select ? select(value) : value),
   useAtomCommand = () => unsupported;
 const emptySet = new Set(),
@@ -71,7 +95,7 @@ export const useUniwindTheme = () => dark,
   useScaledTextRole = (role) =>
     role === 'body' ? { fontSize: 13, lineHeight: 17 } : { fontSize: 10, lineHeight: 13 };
 export const useThreadRowLayout = () =>
-    withoutSidebarRowItem(resolveSidebarRowLayout({}, MOBILE_DEFAULT_STORED_LAYOUT), 'terminals'),
+    withoutSidebarRowItem(resolveSidebarRowLayout({...MOBILE_DEFAULT_STORED_LAYOUT,keep:[]}, MOBILE_DEFAULT_STORED_LAYOUT), 'terminals'),
   useThreadSwipes = () => ({ full: 'settle', secondary: 'snooze' }),
   useThreadListNow = () => new Date().toISOString(),
   useNowAfter = Date.now,
@@ -85,9 +109,9 @@ export const useThreadRowLayout = () =>
     searchMatches: emptyMap,
     projectTitleByKey: emptyMap,
   }),
-  useThreadRowProviderInstanceResolver = () => thread => ({ driverKind: thread.modelSelection.instanceId }),
+  useThreadRowProviderInstanceResolver = () => thread => ({ driverKind: thread.modelSelection.provider || thread.modelSelection.instanceId }),
   useOpenThreadPullRequests = () => unsupported,
-  useThreadPr = none,
+  useThreadPr = thread => presentThreadLinkedPullRequests(thread?.pullRequests||[]),
   useThreadHostPressureNote = none,
   useCanMoveThreadWorkspace = off,
   canTurnThreadIntoProject = off,

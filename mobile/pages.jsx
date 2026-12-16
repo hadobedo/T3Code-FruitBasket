@@ -1,33 +1,44 @@
 import React from 'react';
+import {providerName} from '../providers';
+import {Dashboard,FilterStrip} from './dashboard';
 import {View,Text,ScrollView} from 'react-native';
 import Markdown,{textPages} from 'fruitbasket/markdown';
 import {PullRequestListRow} from 'apps/mobile/src/features/pull-requests/PullRequestListRow';
 import {IssueListRow} from 'apps/mobile/src/features/issues/IssueListRow';
 import {mergeUsage} from 'packages/shared/src/usageMerge';
 import {formatUsd,formatTokens} from 'packages/shared/src/usageFormat';
-import {rpc,pullDiff} from '../direct';
+import {rpc,pullDiff,readList} from '../direct';
+import {listPayload} from '../ahead';
 
 const muted={color:'#aaa',fontSize:12}, body={color:'#eee',fontSize:14,lineHeight:19};
 
 export function usage(days=7){
+  if(days==='limits'){
+    const rows=rpc('server.getConfig',{}).providers.flatMap(p=>
+      (p.usageLimits?.windows||[]).map(w=>({...w,provider:p.driver||p.instanceId,name:p.displayName||providerName(p.driver||p.instanceId)})));
+    return {section:'usage',limits:true,title:'Usage / Limits',rows,notice:rows.length?'':'No provider limits reported by T3.'};
+  }
   const now=Date.now(), day=offset=>new Date(now-offset*86400000).toISOString().slice(0,10);
   const summary=rpc('server.getUsageSummary',{sinceDay:day(days-1),untilDay:day(0),
     timeZone:'UTC',resolution:'day',provisional:true,maxStaleMs:60000});
   const data=mergeUsage([{environmentId:'local',label:'Local',summary}],6);
   if(data.contractMismatches.length)throw Error('Incompatible T3 usage version.');
   const partial=summary.sources.some(s=>['partial','failed'].includes(s.status))||summary.accessRequests?.length;
-  return {section:'usage',title:'Usage / '+days+'d',days,data,rows:data.providers,
-    notice:partial?'Some sources unavailable':summary.sources.some(s=>s.refreshing)?'Refreshing. Check again shortly.':''};
+  return {section:'usage',title:'Usage / '+days+'d',days,until:now,data,rows:data.providers,
+    notice:data.costQuality.unpricedShare?'Some usage has no price':partial?'Some sources unavailable':summary.sources.some(s=>s.refreshing)?'Refreshing. Check again shortly.':''};
 }
 
-export function listing(section,state='open',cursors,options={}){
+// fresh: Refresh, Retry or the active tab again, never a list kept by readList.
+// answer: a list already read (ahead.js, in the background) instead of reading.
+export function listing(section,state='open',cursors,options={},fresh=false,answer=null){
   const pulls=section==='pullRequests';
-  const result=rpc(section+'.list',{state,involvement:'all',...options,limit:20,...(cursors?{cursors}:{})});
+  const {result,failed,fetchedAt}=answer||readList(section+'.list',listPayload(state,cursors,options),fresh);
   const label=pulls?'Pulls':'Issues';
-  const notice=result.errors[0]?.message||(!result.entries.length?
-    !pulls&&!result.trackers.some(t=>t.configured)?'No tracker configured in T3.':
+  const notice=failed||result.errors?.[0]?.message||(!result.entries.length?
+    pulls&&!result.providers?.length?'No repositories in T3 with a pull request host.':
+    !pulls&&!result.trackers?.some(t=>t.configured)?'No tracker configured in T3.':
     'No '+(state==='all'?'':state+' ')+label.toLowerCase()+'.':'');
-  return {section,title:label+' / '+(options.query||options.involvement||state),state,options,rows:result.entries,notice,
+  return {section,title:label+' / '+(options.query||options.involvement||state),state,options,rows:result.entries,notice,fetchedAt,
     next:Object.keys(result.nextCursors||{}).length?result.nextCursors:null};
 }
 
@@ -35,13 +46,21 @@ function issueRef({projectId,tracker,host,scope,key}){
   return {projectId,tracker,host,scope,key};
 }
 
+// A pull request by what T3 needs to find it (a list row, or a ref again).
+export function pullRef({projectId,host,repository,number}){
+  return {projectId,host,repository,number};
+}
+// Its detail page, from pullRequests.detail's answer (read here or in the
+// background, ahead.js openDetail).
+export function pullPanel(ref,pr){
+  return {title:'#'+ref.number,detail:{...pr,displayKey:'#'+ref.number,scope:ref.repository},ref,pull:true,part:0};
+}
+
 export function loadDetail(section,item,refresh=false){
   if(section==='pullRequests'){
-    const {projectId,host,repository,number}=item;
-    const ref={projectId,host,repository,number};
+    const ref=pullRef(item);
     if(refresh)rpc('pullRequests.invalidate',{reference:ref});
-    const pr=rpc('pullRequests.detail',ref);
-    return {title:'#'+number,detail:{...pr,displayKey:'#'+number,scope:repository},ref,pull:true,part:0};
+    return pullPanel(ref,rpc('pullRequests.detail',ref));
   }
   const detail=rpc('issues.detail',{...issueRef(item),refresh});
   return {title:detail.displayKey,detail,part:0};
@@ -126,6 +145,10 @@ export function breakdown(page){
   const labels=[];
   for(const m of data.models.filter(m=>m.provider===provider))
     labels.push([m.model,formatTokens(m.totalTokens)+' tokens / '+formatUsd(m.costUsd)+(m.unpricedRecords?' + unpriced':'')]);
+  for(const [title,key] of [['Input','uncachedInputTokens'],['Cached input','cachedInputTokens'],['Cache writes','cacheCreationTokens'],['Output','outputTokens'],['Reasoning','reasoningTokens']]){
+    const total=data.models.filter(m=>m.provider===provider).reduce((sum,m)=>sum+m.tokens[key],0);
+    labels.push([title,formatTokens(total)+' tokens']);
+  }
   for(const day of [...data.daily].reverse()){
     const totals=day.byProvider.get(provider);
     if(totals)labels.push([day.day,formatTokens(totals.totalTokens)+' tokens / '+formatUsd(totals.costUsd)]);
@@ -160,25 +183,15 @@ export function Detail({panel}){
   </ScrollView>;
 }
 
-export function Section({page,focused,onSelect}){
+export function Section({page,focused,onSelect,chip}){
   const Row=page.section==='pullRequests'?PullRequestListRow:IssueListRow;
   const {rows,index,data,notice}=page;
-  const start=Math.max(0,Math.min(index-1,rows.length-3));
-  return <View style={{gap:8}}>
-    {!!notice&&<Text numberOfLines={2} style={muted}>{notice}</Text>}
-    {data?<React.Fragment>
-      <Text style={muted}>Last {page.days} days / UTC</Text>
-      <Text style={{fontSize:23,color:'#fff'}}>{formatTokens(data.totalTokens)} tokens</Text>
-      <Text style={body}>{formatUsd(data.costUsd)}{data.costQuality.unpricedShare?' + unpriced usage':''}</Text>
-      <Text style={muted}>Input   {formatTokens(data.uncachedInputTokens)}</Text>
-      <Text style={muted}>Cached input   {formatTokens(data.cachedInputTokens)}</Text>
-      <Text style={muted}>Output   {formatTokens(data.outputTokens)}</Text>
-      <Text style={muted}>Reasoning   {formatTokens(data.reasoningTokens)}</Text>
-      {rows.slice(start,start+3).map((p,i)=><View key={p.provider} style={{padding:6,backgroundColor:focused&&start+i===index?'#233752':'#191919'}}>
-        <Text style={body}>{p.provider}</Text>
-        <Text style={muted}>{formatTokens(p.totalTokens)} tokens / {formatUsd(p.costUsd)}</Text>
-      </View>)}
-    </React.Fragment>:rows.slice(start,start+3).map((item,i)=>
+  const limit=page.section==='pullRequests'&&notice?2:3;
+  const start=Math.max(0,Math.min(index-1,rows.length-limit));
+  return <View style={{gap:7}}>
+    <FilterStrip page={page} chip={chip}/>
+    {!!notice&&<Text numberOfLines={data?2:3} style={page.failed||page.refreshFailed?[muted,{color:'#ffb383'}]:muted}>{notice}</Text>}
+    {data||page.limits?<Dashboard page={page} focused={focused}/>:rows.slice(start,start+limit).map((item,i)=>
       <Row busy={false} getActions={()=>[]} key={start+i} item={item} sidebar={false} selected={focused&&start+i===index} onSelect={onSelect}/>)}
   </View>;
 }

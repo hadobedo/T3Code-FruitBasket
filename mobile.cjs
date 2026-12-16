@@ -7,6 +7,7 @@ module.exports = root => {
   const sdk = path.resolve(process.env.FRUITBASKET,'sdk/react-native');
   const src = 'apps/mobile/src/';
   const modules = {
+    'apps/mobile/src/features/usage/providerColors':root+'/apps/mobile/src/features/usage/providerColors.ts',
     'gt-i18n':path.join(__dirname,'messages.js'),
     'gt-runtime':path.resolve(process.env.RNPS5,'mobile-deps/node_modules/gt-i18n/dist/index.mjs'),
     'fruitbasket/intl':path.join(sdk,'intl.js'),
@@ -17,6 +18,15 @@ module.exports = root => {
     '@t3tools/client-runtime/state/models':root+'/packages/client-runtime/src/state/models.ts',
     '@t3tools/client-runtime/thread-row-layout':root+'/packages/client-runtime/src/threadRowLayout.ts',
     '@t3tools/shared/orchestrationTimingCopy':root+'/packages/shared/src/orchestrationTimingCopy.ts',
+    // Thread rows ask these whether background work holds an idle thread
+    // (upstream models.ts, threadStatus.ts). Left out, any idle thread threw
+    // "Unavailable: ...backgroundWorkHoldsCompletion" and froze Chats.
+    '@t3tools/shared/orchestrationV2PendingBackgroundWork':root+'/packages/shared/src/orchestrationV2PendingBackgroundWork.ts',
+    'packages/shared/src/t3McpToolPresentation.ts':root+'/packages/shared/src/t3McpToolPresentation.ts',
+    // The same files under the other name they are imported by, so no
+    // importer gets a placeholder for a module the bundle already has.
+    'packages/client-runtime/src/state/threadStatus.ts':root+'/packages/client-runtime/src/state/threadStatus.ts',
+    '@t3tools/shared/usageFormat':root+'/packages/shared/src/usageFormat.ts',
     'uniwind':path.resolve(process.env.FRUITBASKET,'sdk/react-native/uniwind.jsx'),
     'gt-react-native':path.join(__dirname,'platform.jsx'),
   };
@@ -31,5 +41,5 @@ module.exports = root => {
   }
   for (const name of ['features/threads/use-visible-second-clock','features/threads/thread-work-log','components/ProjectFavicon','components/ProviderIcon','i18n/messages'])
     modules[src+name] = path.join(__dirname,'platform.jsx');
-  return {root,modules,packages:['clsx','tailwind-merge','gt-i18n'],nodePaths:[path.resolve(process.env.RNPS5,'mobile-deps/node_modules')]};
+  return {root,modules,packages:['clsx','tailwind-merge','gt-i18n','effect/Predicate'],nodePaths:[path.resolve(process.env.RNPS5,'mobile-deps/node_modules')]};
 };

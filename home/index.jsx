@@ -41,7 +41,7 @@ const catalogState = {
   connectionState: 'connected',
 };
 const sampleEnvironments = [{ environmentId, label: 'studio-pc', connectionState: 'connected' }];
-export default function App({ onSelectThread, threads=sampleThreads, projects=sampleProjects, environments=sampleEnvironments, selectedIndex } = {}) {
+export default function Home({ onSelectThread, threads=sampleThreads, projects=sampleProjects, environments=sampleEnvironments, selectedIndex } = {}) {
   const [selection, setSelection] = useState(new Set());
   const [index, setIndex] = useState(0);
   if (selectedIndex == null) onButton = (key) => {
@@ -49,7 +49,7 @@ export default function App({ onSelectThread, threads=sampleThreads, projects=sa
       setIndex((i) => (i + (key === 'up' ? -1 : 1) + threads.length) % threads.length);
   };
   return (
-    <NativePrimaryColumnContext.Provider value={{ selectedThreadKey: selectedIndex===-1?null:scopedKey(threads[selectedIndex ?? index]) }}>
+    <NativePrimaryColumnContext.Provider value={{ threads, machine:environments[0]?.label, selectedThreadKey: selectedIndex===-1?null:scopedKey(threads[selectedIndex ?? index]) }}>
       <HomeScreen
         visible
         projects={projects}

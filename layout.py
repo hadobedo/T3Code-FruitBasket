@@ -16,5 +16,10 @@ app = App(
     header=False,
     **look.app_args(),
 )
-screen(app)
+# T3_OWNED=1 (make owned: RN_SETTLE=1, FB_OWNED_PORTRAIT=1, its own build
+# folder) adds the experimental 512 x 1024 owned squares over the same 384 x 640
+# pictures. The default build never has them.
+# circle=True: Circle goes back a step like Left (reader.jsx's circleBack) and
+# still leaves the app on the chat list and the first screens.
+screen(app, high_resolution=True, owned=os.environ.get("T3_OWNED") == "1", circle=True)
 app.main()

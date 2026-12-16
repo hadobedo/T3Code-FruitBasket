@@ -8,7 +8,7 @@ StyleSheet.setTheme({...Object.fromEntries(Object.entries(dark).map(([key,value]
 const thread={id:'fixture',title:'Composer',projectId:'sandbox',pullRequests:[],
   modelSelection:{instanceId:'codex',model:'gpt-6'}};
 
-export default function App({embedded=false,page,editing=true,draft,onEdit}){
+export default function Composer({embedded=false,page,editing=true,draft,onEdit}){
   const [text,setText]=useState('');
   return <View style={{flex:embedded?undefined:1,justifyContent:'flex-end',backgroundColor:dark['--color-screen']}}>
     <Draft.Provider value={{text:draft ?? text,attachments:[],editing}}>

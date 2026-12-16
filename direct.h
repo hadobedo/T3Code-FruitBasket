@@ -1,11 +1,15 @@
 // Trusted LAN only. HTTP and WebSocket share the same fixed T3 origin.
 // No redirects, proxy, cookie jar or automatic write retries.
+// Sessions paired with this device's key (DPoP) send a fresh proof from
+// lan_proof.h on every request; older Bearer sessions still work.
 #pragma once
 #include "random.h"
 #include "http.h"
+#include "lan_proof.h"
 #include <algorithm>
 #include <arpa/inet.h>
 #include <cctype>
+#include <cerrno>
 #include <cstring>
 #include <mbedtls/base64.h>
 #include <mbedtls/sha1.h>
@@ -18,10 +22,50 @@ namespace reader {
 #include "origin.h"
 #else
 constexpr auto server = "127.0.0.1";
-constexpr int port = 43774;
+// Desktop tests only: T3_TEST_PORT points the app at a loopback fixture on
+// another port, and testClock moves the proof clock with the fixture's.
+static const int port = getenv("T3_TEST_PORT") ? atoi(getenv("T3_TEST_PORT")) : 43774;
+inline int64_t testClock = 0;
 #endif
 static const std::string origin =
     std::string(server) + ":" + std::to_string(port);
+// This device's proof key for the current DPoP session. Memory only, except
+// when the user opts in to keeping the sign-in (signin.h).
+inline lanproof::DeviceKey deviceKey;
+inline const std::optional<lanproof::Origin> proofOrigin =
+    lanproof::Origin::parse("http://" + origin);
+// Seconds to wait for a WebSocket RPC reply once the request is sent: 10,
+// like connecting and the upgrade. Only the read-only Pulls list waits a
+// minute: T3 answers a cold one only after reading every repository from its
+// forge (each CLI call may take up to a minute upstream). direct.js request()
+// builds every payload with these exact leading bytes, so any other method,
+// writes included, keeps 10 s. Tests shorten them.
+inline int replyWait = 10;
+inline int pullsListWait = 60;
+constexpr std::string_view pullsListRequest =
+    R"({"_tag":"Request","id":"1","tag":"pullRequests.list",)";
+static int replyWaitFor(const std::string &payload) {
+  return payload.starts_with(pullsListRequest) ? pullsListWait : replyWait;
+}
+static int64_t proofTime() {
+#ifdef __PROSPERO__
+  return time(nullptr);
+#else
+  return time(nullptr) + testClock;
+#endif
+}
+static std::string percentDecode(const std::string &s) {
+  std::string out;
+  for (size_t i = 0; i < s.size(); i++) {
+    if (s[i] == '%' && i + 2 < s.size() && isxdigit((unsigned char)s[i + 1]) &&
+        isxdigit((unsigned char)s[i + 2])) {
+      out += char(strtol(s.substr(i + 1, 2).c_str(), nullptr, 16));
+      i += 2;
+    } else
+      out += s[i];
+  }
+  return out;
+}
 static std::string base64(const unsigned char *bytes, size_t n) {
   unsigned char out[64];
   size_t length;
@@ -29,33 +73,118 @@ static std::string base64(const unsigned char *bytes, size_t n) {
     return {};
   return std::string((char *)out, length);
 }
+// One request, built whole on the renderer (proofs, nonces, masks, waits) so
+// that sending it reads nothing shared: not deviceKey, the proof clock, origin
+// or the wait settings. send() may then run on any thread (async.h).
+struct Prepared {
+  std::string fail;    // set: the raw result, with no network I/O at all
+  bool ws = false, dpop = false;
+  std::string request; // the HTTP request, or the WebSocket upgrade
+  std::string accept;  // the expected Sec-WebSocket-Accept
+  std::string frame;   // the masked request frame (empty: too large)
+  std::string masks;   // 4 bytes for each later client frame (pong, close)
+  int wait = 10;       // seconds to wait for the WebSocket reply
+};
+// One mask per frame the reply loop may send (at most 32 pongs, one close).
+constexpr size_t maskCount = 33;
+static std::string maskedFrame(unsigned opcode, const std::string &body,
+                               const unsigned char mask[4]) {
+  std::string wire(1, char(128 | opcode));
+  if (body.size() < 126)
+    wire += char(128 | body.size());
+  else {
+    wire += char(254);
+    wire += char(body.size() >> 8);
+    wire += char(body.size());
+  }
+  wire.append((const char *)mask, 4);
+  for (size_t i = 0; i < body.size(); i++)
+    wire += char(body[i] ^ mask[i % 4]);
+  return wire;
+}
+// scheme "DPoP": sign with deviceKey. Pairing and renewal go to
+// /oauth/token with a token-exchange proof; everything else carries
+// Authorization: DPoP and a proof bound to the token.
+static Prepared prepareHttp(const std::string &path, const std::string &token,
+                            const std::string &body,
+                            const std::string &scheme = "Bearer") {
+  Prepared p;
+  bool pairing = path == "/oauth/token";
+  p.dpop = scheme == "DPoP";
+  bool diff = path == "/api/pull-requests/diff";
+  bool post = pairing || diff || path == "/api/auth/websocket-ticket/rpc";
+  if ((!post && path.rfind("/api/orchestration/", 0) != 0) ||
+      path.find_first_of("\r\n ") != std::string::npos ||
+      token.find_first_of("\r\n") != std::string::npos || body.size() > 2048) {
+    p.fail = "invalid";
+    return p;
+  }
+  std::string req = (post ? "POST " : "GET ") + path +
+                    " HTTP/1.0\r\nHost: " + origin +
+                    "\r\nConnection: close\r\nAccept: "
+                    "application/json\r\nx-t3-orchestration-protocol: 2\r\n";
+  if (p.dpop) {
+    std::string proof;
+    if (deviceKey.valid() && proofOrigin) {
+      lanproof::Signer signer(deviceKey, *proofOrigin);
+      proof = pairing ? signer.tokenExchange(proofTime())
+                      : signer.authorized(post ? "POST" : "GET", path, token,
+                                          proofTime());
+    }
+    if (proof.empty()) {
+      p.fail = "invalid";
+      return p;
+    }
+    req += "DPoP: " + proof + "\r\n";
+  }
+  if (!pairing)
+    req += std::string("Authorization: ") + (p.dpop ? "DPoP " : "Bearer ") +
+           token + "\r\n";
+  if (pairing)
+    req += "Content-Type: application/x-www-form-urlencoded\r\n";
+  if (diff)
+    req += "Content-Type: application/json\r\n";
+  if (post)
+    req += "Content-Length: " + std::to_string(body.size()) + "\r\n";
+  p.request = req + "\r\n" + body;
+  return p;
+}
 struct Socket : rn::Socket {
   Socket():rn::Socket(reader::server,reader::port){}
+  std::string masks; // dispatch: the prepared masks, used up front to back
   std::string http(const std::string &path, const std::string &token,
-                   const std::string &body) {
-    bool pairing = path == "/oauth/token";
-    bool diff = path == "/api/pull-requests/diff";
-    bool post = pairing || diff || path == "/api/auth/websocket-ticket/rpc";
-    if ((!post && path.rfind("/api/orchestration/", 0) != 0) ||
-        path.find_first_of("\r\n ") != std::string::npos ||
-        token.find_first_of("\r\n") != std::string::npos || body.size() > 2048)
-      return "invalid";
-    std::string req = (post ? "POST " : "GET ") + path +
-                      " HTTP/1.0\r\nHost: " + origin +
-                      "\r\nConnection: close\r\nAccept: "
-                      "application/json\r\nx-t3-orchestration-protocol: 2\r\n";
-    if (!pairing)
-      req += "Authorization: Bearer " + token + "\r\n";
-    if (pairing)
-      req += "Content-Type: application/x-www-form-urlencoded\r\n";
-    if (diff)
-      req += "Content-Type: application/json\r\n";
-    if (post)
-      req += "Content-Length: " + std::to_string(body.size()) + "\r\n";
-    auto status = start(req + "\r\n" + body);
+                   const std::string &body, const std::string &scheme = "Bearer") {
+    return send(prepareHttp(path, token, body, scheme));
+  }
+  // Sends a prepared request. Reads only `p` and this socket.
+  std::string send(const Prepared &p) {
+    if (!p.fail.empty())
+      return p.fail;
+    return p.ws ? sendDispatch(p) : sendHttp(p);
+  }
+  std::string sendHttp(const Prepared &p) {
+    auto status = start(p.request);
+    if (status == "401" && p.dpop)
+      return refusal();
     if (status != "200")
       return status;
     return readBody(6 * 1024 * 1024);
+  }
+  // A DPoP 401 that names a proof problem (clock, replay, key) says nothing
+  // about the session itself: "401:dpop:<reason>". Plain "401" means T3
+  // refused the token or the session.
+  std::string refusal() {
+    auto body = readBody(4096);
+    auto at = body.find("\"dpopFailureReason\":\"");
+    if (at == std::string::npos)
+      return "401";
+    at += 21;
+    auto end = body.find('"', at);
+    auto reason = body.substr(at, end == std::string::npos ? 0 : end - at);
+    if (reason.empty() || reason.size() > 32 ||
+        reason.find_first_not_of("abcdefghijklmnopqrstuvwxyz_") != std::string::npos)
+      reason = "invalid_proof";
+    return "401:dpop:" + reason;
   }
   bool upload(const std::string &path, const std::string &mime, std::string bytes) {
     constexpr std::string_view prefix = "/api/attachments/upload/";
@@ -100,69 +229,110 @@ struct Socket : rn::Socket {
     auto bytes = readBody(text ? 65536 : 2 * 1024 * 1024, &ok);
     return ok ? bytes : std::string{};
   }
+  // Control frames only (pong, close): each takes the next prepared mask.
   bool frame(unsigned opcode, const std::string &body) {
-    unsigned char mask[4];
-    if (randomBytes(nullptr, mask, 4) || body.size() > 8192)
+    if (masks.size() < 4 || body.size() > 125)
       return false;
-    std::string wire(1, char(128 | opcode));
-    if (body.size() < 126)
-      wire += char(128 | body.size());
-    else {
-      wire += char(254);
-      wire += char(body.size() >> 8);
-      wire += char(body.size());
-    }
-    wire.append((char *)mask, 4);
-    for (size_t i = 0; i < body.size(); i++)
-      wire += char(body[i] ^ mask[i % 4]);
+    auto wire = maskedFrame(opcode, body, (const unsigned char *)masks.data());
+    masks.erase(0, 4);
     return sendAll(wire);
   }
-  std::string dispatch(const std::string &ticket, const std::string &payload) {
+  // Builds the upgrade, its proof and every frame's mask up front.
+  static Prepared prepareDispatch(const std::string &ticket,
+                                  const std::string &payload,
+                                  const std::string &scheme = "Bearer") {
+    Prepared p;
+    p.ws = true;
     if (ticket.empty() || ticket.size() > 4096 ||
         ticket.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRS"
-                                 "TUVWXYZ0123456789-_.~%") != std::string::npos)
-      return "invalid";
-    unsigned char nonce[16], digest[20];
-    if (randomBytes(nullptr, nonce, sizeof nonce))
-      return "offline";
+                                 "TUVWXYZ0123456789-_.~%") != std::string::npos) {
+      p.fail = "invalid";
+      return p;
+    }
+    unsigned char nonce[16], digest[20], mask[4 * (maskCount + 1)];
+    if (randomBytes(nullptr, nonce, sizeof nonce) ||
+        randomBytes(nullptr, mask, sizeof mask)) {
+      p.fail = "offline";
+      return p;
+    }
     auto key = base64(nonce, sizeof nonce);
     auto challenge = key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
     if (mbedtls_sha1((unsigned char *)challenge.data(), challenge.size(),
-                     digest))
-      return "offline";
-    auto status =
-        start("GET /ws?orchestrationProtocol=2&wsTicket=" + ticket +
-              " HTTP/1.1\r\nHost: " + origin +
-              "\r\nConnection: Upgrade\r\nUpgrade: "
-              "websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: " +
-              key + "\r\n\r\n");
+                     digest)) {
+      p.fail = "offline";
+      return p;
+    }
+    p.accept = base64(digest, sizeof digest);
+    // A DPoP session's ticket is bound to its key: the upgrade carries a
+    // proof over the raw ticket as ?dpop= (a WebSocket cannot set headers).
+    std::string upgrade;
+    if (scheme == "DPoP") {
+      if (deviceKey.valid() && proofOrigin)
+        upgrade = lanproof::Signer(deviceKey, *proofOrigin)
+                      .webSocketUpgrade(percentDecode(ticket), proofTime());
+      if (upgrade.empty()) {
+        p.fail = "invalid";
+        return p;
+      }
+      upgrade = "&dpop=" + upgrade;
+    }
+    p.request = "GET /ws?orchestrationProtocol=2&wsTicket=" + ticket + upgrade +
+                " HTTP/1.1\r\nHost: " + origin +
+                "\r\nConnection: Upgrade\r\nUpgrade: "
+                "websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: " +
+                key + "\r\n\r\n";
+    // Too large a request is still found only after the upgrade, as before.
+    if (payload.size() <= 8192)
+      p.frame = maskedFrame(1, payload, mask + 4 * maskCount);
+    p.masks.assign((const char *)mask, 4 * maskCount);
+    p.wait = replyWaitFor(payload);
+    return p;
+  }
+  std::string dispatch(const std::string &ticket, const std::string &payload,
+                       const std::string &scheme = "Bearer") {
+    return send(prepareDispatch(ticket, payload, scheme));
+  }
+  std::string sendDispatch(const Prepared &p) {
+    masks = p.masks;
+    auto status = start(p.request);
     if (status != "101")
       return status;
-    if (header("sec-websocket-accept") != base64(digest, sizeof digest))
+    if (header("sec-websocket-accept") != p.accept)
       return "format";
-    if (!frame(1, payload))
+    if (p.frame.empty() || !sendAll(p.frame))
       return "offline";
+    timeval wait{p.wait, 0};
+    if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof wait))
+      return "offline";
+    // A closed or reset socket is "offline"; no reply in time is "timeout".
+    auto lost = [] {
+      return errno == EAGAIN || errno == EWOULDBLOCK ? "timeout" : "offline";
+    };
     std::string response, part;
+    auto get = [&](size_t n) {
+      errno = 0;
+      return take(n, part);
+    };
     bool first = true;
     for (int i = 0; i < 32; i++) {
-      if (!take(2, part))
-        return "offline";
+      if (!get(2))
+        return lost();
       constexpr size_t limit = 4 * 1024 * 1024;
       unsigned a = (unsigned char)part[0], op = a & 15;
       uint64_t n = (unsigned char)part[1];
       if ((a & 112) || n > 127 || (op >= 8 && (!(a & 128) || n > 125)))
         return "format";
       if (n == 126 || n == 127) {
-        if (!take(n == 127 ? 8 : 2, part))
-          return "offline";
+        if (!get(n == 127 ? 8 : 2))
+          return lost();
         n = 0;
         for (unsigned char byte : part)
           n = (n << 8) | byte;
       }
       if (op < 8 && n > limit - response.size())
         return "413";
-      if (!take(n, part))
-        return "offline";
+      if (!get(n))
+        return lost();
       if (op == 9) {
         if (n > 125 || !frame(10, part))
           return "offline";

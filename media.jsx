@@ -1,6 +1,6 @@
 // Download on navigation/refresh, never while React is rendering. The renderer
 // keeps only the resized pixels. Signed URLs never enter the React tree.
-import {Text,View,ScrollView} from 'react-native';
+import {Text,View,ScrollView,useWindowDimensions} from 'react-native';
 import Markdown,{textPages} from 'fruitbasket/markdown';
 import {rpc} from './direct';
 
@@ -66,9 +66,11 @@ export function previewAttachment(file){
 }
 export function AttachmentPreview({panel:{preview,part}}){
   const {info,image,parts,markdown}=preview;
+  // 365 on the 512 page; shorter pages lose the difference so the box still fits.
+  const height=Math.min(365,useWindowDimensions().height-108);
   return <ScrollView style={{flex:1,gap:10}}>
     <Text style={{color:'#aaaaaa',fontSize:12}}>{info+(parts.length>1?' / '+(part+1)+' of '+parts.length:'')}</Text>
-    {image?<View style={{width:232,height:365,thumbnail:image.slot}}/>:
+    {image?<View style={{width:232,height,thumbnail:image.slot}}/>:
       markdown?<Markdown text={parts[part]} nodeBudget={256}/>:
       <Text style={{color:'#f5f5f5',fontSize:14,lineHeight:19}}>{parts[part]}</Text>}
   </ScrollView>;
