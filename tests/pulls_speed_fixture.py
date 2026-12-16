@@ -22,7 +22,9 @@ Logged to PULLS_LOG, one line each:
   "list <state> failed"         it was answered with a failure (PULLS_FAIL)
   "detail <number> start"       a pull request read arrived
   "detail <number>"             it was answered
-  "invalidate"                  pullRequests.invalidate"""
+  "invalidate"                  pullRequests.invalidate
+PULLS_TIMES, if set, gets the same lines, each after its time.monotonic()
+(the same clock as the check's) and a tab."""
 
 import http.server
 import json
@@ -36,6 +38,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 LOG = os.environ["PULLS_LOG"]
+TIMES = os.environ.get("PULLS_TIMES")
 FAIL = os.environ.get("PULLS_FAIL")
 COLD = float(os.environ.get("PULLS_COLD") or 11)
 WARM = float(os.environ.get("PULLS_WARM") or 0.15)
@@ -45,8 +48,12 @@ lock = threading.Lock()
 
 
 def note(line):
-    with lock, open(LOG, "a") as f:
-        f.write(line + "\n")
+    with lock:
+        with open(LOG, "a") as f:
+            f.write(line + "\n")
+        if TIMES:
+            with open(TIMES, "a") as f:
+                f.write("%.6f\t%s\n" % (time.monotonic(), line))
 
 
 def pull(number, state, title):

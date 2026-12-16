@@ -96,6 +96,8 @@ os.environ["T3_TEST_REVOKED"] = str(work / "never-revoked")
 os.environ["T3_TEST_DPOP"] = "0"
 os.environ["PULLS_LOG"] = str(log)
 os.environ["PULLS_FAIL"] = str(fail_file)
+times = work / "times.log"
+os.environ["PULLS_TIMES"] = str(times)
 os.environ.setdefault("T3_TEST_UPLOADS", str(work))
 # The idle frames that follow Loading are ours to send (tabs_check.py's way).
 os.environ.pop("T3_FOLLOW_SOON", None)
@@ -103,6 +105,20 @@ os.environ.pop("T3_FOLLOW_SOON", None)
 
 def events():
     return log.read_text().split("\n")[:-1]
+
+
+def logged_at(line, since=0.0):
+    """When the fixture first logged `line` at or after `since` (its own
+    clock, time.monotonic(), not a frame's), or None."""
+    try:
+        text = times.read_text()
+    except OSError:
+        return None
+    for entry in text.split("\n")[:-1]:
+        at, _, what = entry.partition("\t")
+        if what == line and float(at) >= since:
+            return float(at)
+    return None
 
 
 def lists():
@@ -206,7 +222,7 @@ class App:
         after that (and AFTER seconds on), not on Loading: frames that held
         still before the answer (Refreshing...) never count.
         keys: {frame number after the press: key} to press on the way.
-        Returns a Press (p.answered: frames drawn before done() held)."""
+        Returns a Press (p.answered: frames surely drawn before done() held)."""
         before = len(events())
         start = time.monotonic()
         image, took = self.key(action, label + "-press")
@@ -216,9 +232,14 @@ class App:
         seen = None  # (frames so far, when) the first time done() held
         while time.monotonic() - start < limit:
             new = events()[before:]
+            if p.sent is None and any(e.endswith(" start") for e in new):
+                p.sent = len(p.frames) - 1  # frames that went by before a read arrived
             if seen is None and done(new):
                 seen = (len(p.frames), time.monotonic())
-                p.answered = seen[0]
+                # The fixture logs an answer before it sends it, so the last
+                # frame drawn may already show it: only the ones before that
+                # surely came before the answer.
+                p.answered = seen[0] - 1
             if seen and rows(image) != loading and len(p.frames) - seen[0] >= STILL and \
                     time.monotonic() - seen[1] >= AFTER and \
                     all(f[0].tobytes() == image.tobytes() for f in p.frames[-STILL:]):
@@ -241,6 +262,7 @@ class Press:
         self.took = took
         self.frames = [(image, took, time.monotonic())]
         self.answered = None
+        self.sent = None
 
     def pending(self):
         """The last frame drawn before the answer was logged (or None)."""
@@ -257,6 +279,7 @@ class Press:
         while first > 0 and self.frames[first - 1][0].tobytes() == final:
             first -= 1
         # From the press to the first frame showing the result.
+        self.first = first
         self.shown = self.frames[first][2] - self.start
         self.slowest = max(f[1] for f in self.frames)
         self.events = events()[self.before:]
@@ -264,6 +287,18 @@ class Press:
         # The renderer's own time over the frames up to the result: decoding
         # and saving frames between them doesn't count.
         self.busy = sum(f[1] for f in self.frames[:first + 1])
+
+    def lag(self):
+        """Frames from the last one surely drawn before the answer to the
+        first showing the result (None if it never held): 1 is the next frame,
+        2 the one after it (the async ticket lands between frames)."""
+        return None if self.answered is None else self.first - (self.answered - 1)
+
+    def shown_after(self, at):
+        """Like lag(), from a time: frames from the last one finished before
+        `at` to the first showing the result (from the press if none was)."""
+        before = [i for i, f in enumerate(self.frames) if f[2] < at]
+        return self.first - (before[-1] if before else -1)
 
     def times(self):
         return " ".join("%.2f" % f[1] for f in self.frames[:12]) + (" ..." if len(self.frames) > 12 else "")
@@ -290,9 +325,26 @@ def measure(app, name, action, loading, prepare=(), reads=None, **kw):
                    answered(reads) if reads else lambda new: True, **kw)
     took = p.shown if reads else p.busy
     timings.append((name, took, p.reads))
-    print("  %-38s %6.2f s  %s  [press %.2f s, slowest %.2f s, %d frames: %s]" % (
-        name, took, ", ".join(p.reads) or "no request", p.took, p.slowest, len(p.frames), p.times()))
+    print("  %-38s %6.2f s  %s  [press %.2f s, slowest %.2f s, %d frames%s: %s]" % (
+        name, took, ", ".join(p.reads) or "no request", p.took, p.slowest, len(p.frames),
+        "" if p.lag() is None else ", shown %d after the answer" % p.lag(), p.times()))
     return p
+
+
+# A result that waits on nothing but its read shows in the frame after the
+# answer, or the one after that (the async ticket lands between frames); one
+# more for a slow runner. Counted in frames, not seconds: each frame here also
+# decodes the picture in Python, ~0.3-0.5 s on CI, which a wall clock would
+# count against the app.
+LAG = 3
+
+
+def read_landed(p):
+    """(ok, detail): p sent its read at once and showed the result once the
+    read landed."""
+    return (p.sent is not None and p.sent <= LAG and p.lag() is not None and p.lag() <= LAG,
+            "read sent %s frame(s) after the press, shown %s after the answer, %.2f s"
+            % (p.sent, p.lag(), p.shown))
 
 
 def quick(name, p):
@@ -352,6 +404,7 @@ try:
     # The press frame is Loading (the warm-up is still going): its rows are
     # what Loading looks like on every list.
     pressed, t_press = app.key(R1, "first-press")
+    pressed_at = time.monotonic()
     loading = rows(pressed)
     first = app.settle(IDLE, "first-open", loading, answered())
     opened = first.image
@@ -364,13 +417,21 @@ try:
     check("frames stay quick while the first list loads", max(first.slowest, t_press) < FAST,
           "slowest frame %.2f s" % max(first.slowest, t_press))
     check("the first list is one cold read (the warm-up, joined)", lists() == ["list open cold"], str(lists()))
-    check("the first list shows within one host read of sign-in", took < COLD + 2.5, "%.2f s after Chats" % took)
+    # Counted by the fixture's clock and in frames, not seconds after Chats:
+    # the app sends and takes answers between frames, and decoding each frame
+    # here takes ~0.4 s on CI. The read went out by the R1 frame (the
+    # warm-up), and the list showed within LAG frames of its answer.
+    sent = logged_at("list open start")
+    check("the first list shows within one host read of sign-in", sent is not None and sent <= pressed_at
+          and first.lag() is not None and first.lag() <= LAG,
+          "read sent %s the R1 frame, shown %s frame(s) after its answer, %.2f s after Chats"
+          % ("by" if sent is not None and sent <= pressed_at else "after", first.lag(), took))
 
     p = measure(app, "Closed (partial answer)", CROSS, loading, menu("Closed"), reads=1)
     closed = p.image
     check("Closed reads once", p.reads == ["list closed cold"], str(p.reads))
     quick("Closed (not kept)", p)
-    check("Closed shows once its read lands", p.shown < COLD + 1.5, "%.2f s" % p.shown)
+    check("Closed shows once its read lands", *read_landed(p))
     p = measure(app, "Merged", CROSS, loading, menu("Merged"), reads=1)
     merged = p.image
     check("Merged reads once", p.reads == ["list merged cold"], str(p.reads))
@@ -532,6 +593,7 @@ try:
     if header(away) != header(chats3):
         away, _ = app.key(IDLE)
     app.key(IDLE)
+    back_at = time.monotonic()
     back, t_back = app.key(R1, "closed-back")
     check("b. Closed, L1 away and R1 back all answer at once", max(t_c, t_away, t_back) < FAST,
           "%.2f / %.2f / %.2f s" % (t_c, t_away, t_back))
@@ -547,13 +609,21 @@ try:
             p = app.settle(IDLE, "closed-joined", loading, answered(1, "list closed"))
     starts = sum(1 for e in events()[before:] if e == "list closed start")
     wait = p.start + p.shown - first_press
+    sent = logged_at("list closed start", first_press)
+    at = logged_at("list closed cold", first_press)
+    lag = p.shown_after(at) if at else None
     check("b. coming back to Closed while it loads joins that read (one read)", starts == 1,
           "%d Closed read(s)%s: %s" % (starts, "" if rows(back) == loading else
                                        ", the first still going at the second press" if joining
                                        else ", the first landed before the second press", events()[before:]))
-    # (One read plus its ticket and the frames between, each ~0.4 s here.)
-    check("b. Closed shows within one read of the first press", wait < C3 + 2.5
-          and rows(p.image) != loading and p.image.tobytes() != open3.tobytes(), "%.2f s" % wait)
+    # Counted by the fixture's clock and in frames (each takes ~0.4 s to
+    # decode on CI): the read went out before R1 back, and Closed showed
+    # within LAG frames of its answer.
+    check("b. Closed shows within one read of the first press", sent is not None and sent < back_at
+          and lag is not None and lag <= LAG and rows(p.image) != loading
+          and p.image.tobytes() != open3.tobytes(),
+          "read sent %s R1 back, shown %s frame(s) after its answer, %.2f s"
+          % ("before" if sent is not None and sent < back_at else "after", lag, wait))
     check("b. frames stay quick all the while", p.slowest < FAST, "slowest %.2f s" % p.slowest)
 
     def ready(section):
@@ -584,8 +654,9 @@ try:
         check("c. Down moves the highlight while Refresh reads", moved and lands > 3,
               "Down %s, %s" % ("moved it" if moved else "changed nothing",
                                "before the list landed" if lands > 3 else "after the list landed"))
+        ok, detail = read_landed(p)
         check("c. the refreshed list shows when it lands, as before", p.image.tobytes() == open3.tobytes()
-              and p.shown < C3 + 1.5, "%.2f s" % p.shown)
+              and ok, detail)
 
     # d. A failed Refresh keeps the rows and says why.
     if ready("d"):
