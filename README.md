@@ -34,3 +34,7 @@ Press Up from the first chat for **New thread**. Left and Right switch tabs. Cro
 ## Credits
 
 I got the idea from [@thallescomumh’s Xbox 360 demo](https://x.com/thallescomumh/status/2132348095694569563). Check out his ports of [React Native](https://github.com/ThallesP/react-native-xbox-360) and [T3 Code](https://github.com/ThallesP/t3code-360) for the 360.
+
+## License
+
+The FruitBasket port is licensed under [GPL-3.0](LICENSE). The original [T3 Code](https://github.com/pingdotgg/t3code) code is covered by [T3 Tools’ MIT license](LICENSE-T3).
