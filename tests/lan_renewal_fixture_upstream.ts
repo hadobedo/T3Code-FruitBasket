@@ -84,7 +84,7 @@ const UPSTREAM_FILES = [
 ];
 
 export function pinnedRevision() {
-  const want = readFileSync(join(here, "upstream.rev"), "utf8").trim();
+  const want = readFileSync(join(here, "..", "upstream.rev"), "utf8").trim();
   const head = Bun.spawnSync(["git", "-C", t3Source, "rev-parse", "HEAD"]).stdout.toString().trim();
   return { want, head, ok: want === head };
 }

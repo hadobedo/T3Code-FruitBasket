@@ -1,11 +1,11 @@
-// Run with node --test session.test.mjs. Which T3 replies end a remembered
+// Run with node --test tests/session.test.mjs. Which T3 replies end a remembered
 // sign-in. No network, console or real grant.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 // direct.js decides at load whether the native transport is there.
 globalThis.directT3=()=>'';
 const {canKeep,forgetSession,keepSession,keptSession,pair,paired,readDirect,restoreSession,resumeSession,rpc,sessionMode,writeDirect}=
-  await import('./direct.js');
+  await import('../src/direct.js');
 delete globalThis.directT3;
 
 const scope='orchestration:read orchestration:operate diagnostics:read source-control:write';

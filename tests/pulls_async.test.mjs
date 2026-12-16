@@ -1,4 +1,4 @@
-// Run with node --test pulls_async.test.mjs. Pulls reads that never block a
+// Run with node --test tests/pulls_async.test.mjs. Pulls reads that never block a
 // frame (ahead.js): every list, Refresh and opening a pull request, against a
 // fake native side (t3AsyncStart / t3AsyncPoll / t3AsyncDrop answered by
 // hand, directT3 for the few requests in front). No console, no network;
@@ -8,8 +8,8 @@ import test from 'node:test';
 
 // direct.js decides at load whether the native transport is there.
 globalThis.directT3=()=>'';
-const direct=await import('./direct.js');
-const ahead=await import('./ahead.js');
+const direct=await import('../src/direct.js');
+const ahead=await import('../src/ahead.js');
 const {forgetSession,heldList,paired,readList,restoreSession,rpc}=direct;
 const {listPayload,listKey,detailKey,plan,openDetail,pending,take,pump}=ahead;
 

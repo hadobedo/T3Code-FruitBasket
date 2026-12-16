@@ -1,7 +1,7 @@
 const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 module.exports = root => {
-  const revision = require('node:fs').readFileSync(path.join(__dirname,'upstream.rev'),'utf8').trim();
+  const revision = require('node:fs').readFileSync(path.join(__dirname,'../upstream.rev'),'utf8').trim();
   if (execFileSync('git',['-C',root,'rev-parse','HEAD'],{encoding:'utf8'}).trim() !== revision)
     throw Error('Expected pingdotgg/t3code at '+revision);
   const sdk = path.resolve(process.env.FRUITBASKET,'sdk/react-native');

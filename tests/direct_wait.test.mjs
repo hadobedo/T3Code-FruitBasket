@@ -1,4 +1,4 @@
-// Run with node --test direct_wait.test.mjs. What the app says when T3 never
+// Run with node --test tests/direct_wait.test.mjs. What the app says when T3 never
 // answers an RPC (direct.h dispatch returns "timeout"), that only the Pulls
 // list gets the longer wait, and that writes are still sent once. No console
 // or real grant; synthetic data, loopback only.
@@ -14,14 +14,14 @@ import {existsSync,readFileSync} from 'node:fs';
 import {Worker} from 'node:worker_threads';
 // direct.js decides at load whether the native transport is there.
 globalThis.directT3=()=>'';
-const {restoreSession,rpc,writeDirect}=await import('./direct.js');
+const {restoreSession,rpc,writeDirect}=await import('../src/direct.js');
 delete globalThis.directT3;
 
 const scope='orchestration:read orchestration:operate diagnostics:read source-control:write';
 const minute='T3 did not answer within a minute. Try again.';
 const tenSeconds='T3 did not answer within 10 seconds.';
 // The leading bytes direct.h gives the minute to.
-const pullsPrefix=/pullsListRequest =\s*R"\((.*?)\)"/s.exec(readFileSync(new URL('./direct.h',import.meta.url),'utf8'))[1];
+const pullsPrefix=/pullsListRequest =\s*R"\((.*?)\)"/s.exec(readFileSync(new URL('../src/direct.h',import.meta.url),'utf8'))[1];
 
 function signIn(directT3){
   globalThis.localSession=op=>op==='load'?JSON.stringify({scope,token:'sample-token'}):'ok';
@@ -94,7 +94,7 @@ const server=net.createServer(socket=>{
 server.listen(0,'127.0.0.1',()=>parentPort.postMessage(server.address().port));
 `;
 
-const bin=process.env.DIRECT_WAIT_BIN||new URL('./build/direct-wait-test',import.meta.url).pathname;
+const bin=process.env.DIRECT_WAIT_BIN||new URL('../build/direct-wait-test',import.meta.url).pathname;
 test('through the real dispatch, only the Pulls list outlasts the usual wait',{skip:!existsSync(bin)&&'direct-wait-test not built'},async t=>{
   // Shortened waits (the defaults are 10 s and 60 s; direct_wait_test.cpp
   // covers those): other requests 1 s, the Pulls list 4 s, T3 answers after 2 s.

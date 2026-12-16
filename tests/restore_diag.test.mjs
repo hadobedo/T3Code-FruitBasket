@@ -1,10 +1,10 @@
-// Run with node --test restore_diag.test.mjs. direct.js names the step a saved
+// Run with node --test tests/restore_diag.test.mjs. direct.js names the step a saved
 // sign-in stopped at through t3RestoreNote (opt-in builds only), always one of
 // a few fixed names, never the grant. Fake grants only.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 globalThis.directT3=()=>'';
-const {forgetSession,restoreSession,resumeSession}=await import('./direct.js');
+const {forgetSession,restoreSession,resumeSession}=await import('../src/direct.js');
 delete globalThis.directT3;
 
 const scope='orchestration:read orchestration:operate diagnostics:read source-control:write';

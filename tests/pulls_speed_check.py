@@ -61,7 +61,7 @@ binary = str(
         native
         or os.environ.get("T3_RN_TEST")
         or os.environ.get("RN_SETTLE_TEST")
-        or here / "build/rn-test"
+        or here.parent / "build/rn-test"
     ).resolve()
 )
 frame_bytes = 512 * 1024 if native else 384 * 640

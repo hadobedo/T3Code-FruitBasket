@@ -22,7 +22,7 @@ read on idle frames, with Chats unchanged, and counts it exactly.
 
 Run from the port root after building rn-test and ./setup.sh (for the pinned
 upstream checkout the fixture stages):
-  python3 -B lan_restart_test.py [path/to/rn-test]
+  python3 -B tests/lan_restart_test.py [path/to/rn-test]
 LAN_RESTART_FRAME_BYTES overrides the frame size (default 384 x 640).
 """
 
@@ -38,7 +38,7 @@ import time
 from pathlib import Path
 
 here = Path(__file__).resolve().parent
-app_binary = Path(sys.argv[1] if len(sys.argv) > 1 else here / "build/rn-test").resolve()
+app_binary = Path(sys.argv[1] if len(sys.argv) > 1 else here.parent / "build/rn-test").resolve()
 frame_bytes = int(os.environ.get("LAN_RESTART_FRAME_BYTES", 384 * 640))
 scratch_root = os.environ.get("TMPDIR") or str(Path.home() / ".cache/tmp")
 assert not scratch_root.startswith("/tmp"), "set TMPDIR to an on-disk folder"

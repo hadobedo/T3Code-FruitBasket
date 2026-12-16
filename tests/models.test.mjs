@@ -1,8 +1,8 @@
-// Run with node --test models.test.mjs. No network or console required.
+// Run with node --test tests/models.test.mjs. No network or console required.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {modelOptions} from './models.js';
-import {readModels, snapshot, writeDirect} from './direct.js';
+import {modelOptions} from '../src/models.js';
+import {readModels, snapshot, writeDirect} from '../src/direct.js';
 
 const current = {instanceId:'test-instance',model:'default'};
 const provider = {
@@ -69,7 +69,7 @@ test('attachment-only image rows survive projection and message deduplication',(
 });
 
 test('an ambiguous launch never retries or dispatches a second message',async t=>{
-  const {launchThread}=await import('./direct.js');
+  const {launchThread}=await import('../src/direct.js');
   t.after(()=>{delete globalThis.directT3;});
   let requests=0;
   globalThis.directT3=(path,key,body)=>{
@@ -85,7 +85,7 @@ test('an ambiguous launch never retries or dispatches a second message',async t=
   assert.equal(requests,1);
 });
 
-import {terminalText,terminalKeys} from './terminal.js';
+import {terminalText,terminalKeys} from '../src/terminal.js';
 test('terminal updates progress and cursor positions without showing escape sequences',()=>{
   assert.equal(terminalText('20%\r90%\x1b[K\r\n\x1b[32mdone\x1b[0m'),'90%\ndone');
   assert.equal(terminalText('abc\bD\x1b[2;1Hnext'),'abD\nnext');

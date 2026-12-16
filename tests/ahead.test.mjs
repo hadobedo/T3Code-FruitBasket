@@ -1,4 +1,4 @@
-// Run with node --test ahead.test.mjs. Pulls lists read in the background
+// Run with node --test tests/ahead.test.mjs. Pulls lists read in the background
 // (ahead.js) against a fake native side: directT3 for reads in front, and
 // t3AsyncStart / t3AsyncPoll / t3AsyncDrop (async.h) answered by hand. No
 // console, no network; synthetic data.
@@ -8,13 +8,13 @@ import {readFileSync} from 'node:fs';
 
 // direct.js decides at load whether the native transport is there.
 globalThis.directT3=()=>'';
-const direct=await import('./direct.js');
-const ahead=await import('./ahead.js');
+const direct=await import('../src/direct.js');
+const ahead=await import('../src/ahead.js');
 const {forgetSession,paired,readList,restoreSession,rpc}=direct;
 const {listPayload,plan,take,warm,reading}=ahead;
 
 const scope='orchestration:read orchestration:operate diagnostics:read source-control:write';
-const pullsPrefix=/pullsListRequest =\s*R"\((.*?)\)"/s.exec(readFileSync(new URL('./direct.h',import.meta.url),'utf8'))[1];
+const pullsPrefix=/pullsListRequest =\s*R"\((.*?)\)"/s.exec(readFileSync(new URL('../src/direct.h',import.meta.url),'utf8'))[1];
 const ticketPath='/api/auth/websocket-ticket/rpc';
 const listReply=(entries,errors=[])=>JSON.stringify({_tag:'Exit',requestId:'1',exit:{_tag:'Success',value:{entries,errors,providers:[{}]}}});
 const rows=[{number:7,repository:'sample/one',title:'Sample'}];

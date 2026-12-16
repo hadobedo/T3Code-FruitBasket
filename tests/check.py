@@ -26,7 +26,7 @@ native = os.environ.get("RN_NATIVE_TEST")
 settle = os.environ.get("RN_SETTLE_TEST")
 binary = str(
     Path(
-        native or settle or os.environ.get("T3_RN_TEST") or here / "build/rn-test"
+        native or settle or os.environ.get("T3_RN_TEST") or here.parent / "build/rn-test"
     ).resolve()
 )
 frame_bytes = 512 * 1024 if native else 384 * 640

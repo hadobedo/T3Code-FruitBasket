@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 
 here = Path(__file__).resolve().parent
-binary = str(Path(os.environ.get("T3_RN_TEST") or here / "build/rn-test").resolve())
+binary = str(Path(os.environ.get("T3_RN_TEST") or here.parent / "build/rn-test").resolve())
 frame_bytes = 512 * 1024 if os.environ.get("RN_NATIVE_TEST") else 384 * 640
 work = tempfile.TemporaryDirectory(prefix="t3-fold-")
 build = work.name + "/build/"

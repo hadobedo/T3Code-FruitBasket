@@ -1,9 +1,9 @@
-// Run with node --test recover.test.mjs. What the "This screen stopped
+// Run with node --test tests/recover.test.mjs. What the "This screen stopped
 // working" screen and t3reader.log say about a drawing error (recover_note.js):
 // only fixed names, never the message or anything else from the stack.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {describe,kinds,places,screens} from './recover_note.js';
+import {describe,kinds,places,screens} from '../src/recover_note.js';
 
 const secret='/data/secret/path thread text token-9f2c';
 // The shape React's component stack takes in the app (Hermes, bundled names).
@@ -48,7 +48,7 @@ test('every value it returns is a fixed name',()=>{
 });
 test('recover_diag.h keeps the same lists',async()=>{
   const {readFileSync}=await import('node:fs');
-  const header=readFileSync(new URL('./recover_diag.h',import.meta.url),'utf8');
+  const header=readFileSync(new URL('../src/recover_diag.h',import.meta.url),'utf8');
   const list=name=>[...new RegExp(name+'\\[\\] = \\{([^}]*)\\}').exec(header)[1].matchAll(/"([^"]+)"/g)].map(m=>m[1]);
   assert.deepEqual(list('kinds'),kinds);
   assert.deepEqual(list('places'),places);

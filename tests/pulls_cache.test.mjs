@@ -1,11 +1,11 @@
-// Run with node --test pulls_cache.test.mjs. Which Pulls lists the phone shows
+// Run with node --test tests/pulls_cache.test.mjs. Which Pulls lists the phone shows
 // again without asking T3 (direct.js readList). Fake transport and tokens only:
 // no network, console or real grant.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 // direct.js decides at load whether the native transport is there.
 globalThis.directT3=()=>'';
-const {forgetSession,pair,readList,restoreSession,rpc}=await import('./direct.js');
+const {forgetSession,pair,readList,restoreSession,rpc}=await import('../src/direct.js');
 delete globalThis.directT3;
 
 const scope='orchestration:read orchestration:operate diagnostics:read source-control:write';
