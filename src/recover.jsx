@@ -49,6 +49,7 @@ export default class Recover extends React.Component{
     globalThis.readerScroll=false;
     globalThis.readerDetail=false;
     globalThis.readerOlder=false;
+    globalThis.readerChats=false;
     globalThis.readerLive=false;
     globalThis.circleBack=false;   // Circle leaves the app from here
     // A Loading tab or the bottom bar may have broken: no idle frames asking

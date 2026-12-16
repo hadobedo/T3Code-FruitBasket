@@ -33,6 +33,9 @@ class T3(BaseHTTPRequestHandler):
         pass
 
     def reply(self, data):
+        settled = os.environ.get("T3_TEST_SETTLED")
+        if settled and self.path.startswith("/api/orchestration/shell?") and os.path.exists(settled):
+            data["threads"][0]["settledOverride"] = "settled"
         raw = json.dumps(data).encode()
         self.send_response(200)
         if "bounded" not in self.path:

@@ -1,4 +1,4 @@
-// Off-renderer transport for the slow Pulls traffic only: the WebSocket
+// Off-renderer transport for Chats and Pulls: the WebSocket
 // ticket POST, the read-only Pulls list, opening one pull request (its detail
 // read) and the refresh that comes before it (pullRequests.invalidate). Nothing
 // else, and no other writes, ever leave the renderer this way (direct.h stays
@@ -9,7 +9,7 @@
 // worker gets copies only: it never reads deviceKey, the session, the clock
 // offset, origin, the wait settings or Hermes.
 //
-// One slot. start() fills it, poll() empties it once the reply is in, drop()
+// Separate slots for Chats and Pulls. start() fills it, poll() empties it once the reply is in, drop()
 // empties it at any time. Each job is its own heap object that its worker
 // shares, so a dropped job finishes into an object nobody reads again: a late
 // reply never reaches a later job. drop() also shuts the dropped job's socket,
@@ -127,9 +127,9 @@ inline bool pullInvalidate(const std::string &body) {
   return payload && payload->starts_with(head) && payload->ends_with("}") &&
          pullRef(payload->substr(head.size(), payload->size() - head.size() - 1));
 }
-// Only these may go off the renderer: the ticket mint (POST, no body), the
+// The Pulls slot allows the ticket mint (POST, no body), the
 // Pulls list read, one pull request's detail read and its refresh. Pairing,
-// renewal, comments, reviews, replies, merges and every other request stay
+// renewal, comments, reviews, replies and merges stay
 // synchronous. Each keeps its own wait (direct.h replyWaitFor: a minute for
 // the list, 10 s for the rest).
 inline bool allowed(const std::string &path, const std::string &body) {
@@ -227,13 +227,14 @@ struct Slot {
       job->cancel();
   }
 };
-inline Slot slot;
+inline Slot slot, chats;
+constexpr std::string_view chatsPath = "/api/orchestration/shell?omitIdleSubagents=1&omitOlderSettled=1";
 
 // Renderer thread only. True once the request is under way (or already
 // answered without any network I/O, as directT3 would: "invalid"...).
 inline bool start(const std::string &path, const std::string &key,
-                  const std::string &body, const std::string &scheme) {
-  if (slot.job || !allowed(path, body))
+                  const std::string &body, const std::string &scheme, Slot &slot = reader::async::slot) {
+  if (slot.job || (&slot == &chats ? path != chatsPath || !body.empty() : !allowed(path, body)))
     return false;
   auto job = std::make_shared<Job>();
   job->prepared = path == "ws" ? Socket::prepareDispatch(key, body, scheme)
@@ -270,7 +271,7 @@ inline bool start(const std::string &path, const std::string &key,
   return true;
 }
 // Renderer thread only. Nothing while idle or pending; else the reply, once.
-inline std::optional<std::string> poll() {
+inline std::optional<std::string> poll(Slot &slot = reader::async::slot) {
   if (!slot.job || !slot.job->done.load(std::memory_order_acquire))
     return std::nullopt;
   auto result = std::move(slot.job->result);
@@ -278,7 +279,7 @@ inline std::optional<std::string> poll() {
   return result;
 }
 // Renderer thread only. Forgets the job, pending or answered, and stops it.
-inline void drop() {
+inline void drop(Slot &slot = reader::async::slot) {
   if (slot.job)
     slot.job->cancel();
   slot.job.reset();

@@ -23,6 +23,20 @@ static void installReader(facebook::jsi::Runtime &rt) {
                              : socket.http(path, key, body, scheme));
       });
   rt.global().setProperty(rt, "directT3", std::move(request));
+  // A pending Pulls read must never delay a Chats refresh or consume its reply.
+  rt.global().setProperty(rt, "t3Chats", js::Function::createFromHostFunction(
+      rt, js::PropNameID::forAscii(rt, "t3Chats"), 2,
+      [](js::Runtime &rt, const js::Value &, const js::Value *args, size_t n) -> js::Value {
+        using namespace reader::async;
+        if (!n) { drop(chats); return js::Value::undefined(); }
+        if (n != 2 || !args[0].isString() || !args[1].isString()) return js::Value::null();
+        auto result = poll(chats);
+        if (!chats.job)
+          start(std::string(chatsPath), args[0].asString(rt).utf8(rt), "",
+                args[1].asString(rt).utf8(rt), chats);
+        if (result) return js::String::createFromUtf8(rt, *result);
+        return js::Value::null();
+      }));
   // async.h: the ticket POST and the Pulls list read, off the renderer.
   // t3AsyncStart takes directT3's arguments: true once started, false when
   // the request may not go this way or a job is already in the slot.

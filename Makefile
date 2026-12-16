@@ -98,7 +98,11 @@ check-lan-renewal-if-ready:
 	elif [ ! -d "$(RNPS5)/mobile-deps/node_modules" ]; then echo "check-lan-renewal skipped: no mobile-deps"; \
 	else $(MAKE) --no-print-directory check-lan-renewal check-lan-restart; fi
 # Extra permissions are opt-in on hardware. Desktop tests use loopback fixtures.
-T3_HOST ?= 192.168.1.111
+# No T3_HOST (the default, and the store build): no address inside. The app
+# reads /data/fruitbasket/apps/t3reader/server.txt ("<LAN IPv4>:<port>") at
+# start, and shows the setup steps without connecting if it's missing or bad
+# (server_file.h). T3_HOST=<IPv4> T3_PORT=<port> bakes one address in instead.
+T3_HOST ?=
 T3_PORT ?= 3773
 WORKSPACE ?= 0
 export T3_HOST T3_PORT WORKSPACE
@@ -114,6 +118,23 @@ $(B)/origin.h: FORCE src/config.py
 	cmp -s $(B)/config/build/origin.h $@ || cp $(B)/config/build/origin.h $@
 endif
 $(B)/runtime.o: $(B)/origin.h
+
+# The store build's T3 address (server_file.h): what server.txt accepts; the
+# address and pairing code typed with the PS5 keyboard or the controller,
+# nothing connecting until an address is set (server_setup_check.py, synthetic
+# keyboard results, loopback only). config_check.py: no T3_HOST bakes no
+# address, T3_HOST still does.
+$(B)/runtime.o $(B)/rn-test: src/server_file.h
+$(B)/signin-test $(B)/signin-fixture-test $(B)/forget-test $(B)/signin-owner-test $(B)/signin-owner-diag-test $(B)/restore-diag-test $(B)/direct-wait-test $(B)/direct-async-test: src/server_file.h
+$(B)/server-file-test: tests/server_file_test.cpp src/server_file.h
+	mkdir -p $(B)
+	c++ -std=c++20 -Isrc $< -o $@
+check-reader: check-server-file
+.PHONY: check-server-file
+check-server-file: $(B)/server-file-test $(B)/rn-test
+	$(RN_STATE) $(abspath $(B))/server-file-test
+	python3 -B tests/config_check.py
+	python3 -B tests/server_setup_check.py
 
 $(B)/runtime.o $(B)/rn-test: src/attachment-preview.h
 $(B)/preview-test: tests/preview_test.cpp src/attachment-preview.h

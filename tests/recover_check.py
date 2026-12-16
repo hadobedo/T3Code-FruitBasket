@@ -72,7 +72,7 @@ if __name__ == "__main__":
         assert proxy.poll() is None and renderer.poll() is None
         key(OPEN)
         # Pair (as check.py), then Not now to Remember this console.
-        for k in [RIGHT, DOWN, RIGHT] * 12 + [RIGHT] + [RIGHT, RIGHT] * 12 + [RIGHT, RIGHT]:
+        for k in [DOWN] + [RIGHT, DOWN, RIGHT] * 12 + [RIGHT] + [DOWN] + [RIGHT, RIGHT] * 12 + [RIGHT, RIGHT]:
             key(k)
         chats = key(TICK)
         # Reopening the phone again and again on Chats, a menu (the filters:

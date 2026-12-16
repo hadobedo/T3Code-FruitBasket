@@ -24,8 +24,8 @@ from phonekit.portrait import decode_frame as portrait
 KEYS = ["open", "up", "down", "left", "right", "", "pageUp", "cross"]
 L1, CROSS = 6, 7
 OPEN, UP, DOWN, LEFT, RIGHT = range(5)
-PAIR_A = [RIGHT, RIGHT] * 12 + [RIGHT]  # pairing code AAAAAAAAAAAA
-LOCAL_G = [DOWN, RIGHT, RIGHT] * 12 + [RIGHT]  # local code GGGGGGGGGGGG
+PAIR_A = [DOWN] + [RIGHT, RIGHT] * 12 + [RIGHT]  # pairing code AAAAAAAAAAAA  # Down: past Type with PS5 keyboard to the first group
+LOCAL_G = [DOWN] + [DOWN, RIGHT, RIGHT] * 12 + [RIGHT]  # local code GGGGGGGGGGGG
 here = Path(__file__).resolve().parent
 native = os.environ.get("RN_NATIVE_TEST")
 binary = str(

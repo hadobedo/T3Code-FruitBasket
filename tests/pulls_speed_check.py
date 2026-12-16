@@ -193,6 +193,7 @@ class App:
 
     def sign_in(self):
         self.key(OPEN)
+        self.key(DOWN)  # Down: past Type with PS5 keyboard to the first group
         for _ in range(12):
             self.key(RIGHT)
             self.key(RIGHT)

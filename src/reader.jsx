@@ -18,12 +18,12 @@ import Feed from './feed/index';
 import Composer from './composer/index';
 
 import {plan as pullsPlan,take as takeAhead,warm,listPayload,listKey,openDetail,pending as aheadPending} from './ahead';
-import {forgetSession,forgetSaved,restoreSession,resumeSession,saveSession,savedSession,keepSession,keptSession,canKeep,sessionMode,direct,paired,pair,rpc,draftProviders,launchThread,readDirect,readModels,writeDirect} from './direct';
+import {pollChats,stopChats,forgetSession,forgetSaved,restoreSession,resumeSession,saveSession,savedSession,keepSession,keptSession,canKeep,sessionMode,direct,paired,pair,rpc,draftProviders,launchThread,readDirect,readModels,writeDirect} from './direct';
 
 import React from 'react';
 import Recover,{testBreak} from './recover';
 import {SymbolView} from "apps/mobile/src/components/ui/AppSymbol";
-import {View, Text, ScrollView, Pressable, useWindowDimensions} from 'react-native';
+import {View, Text, TextInput, ScrollView, Pressable, useWindowDimensions} from 'react-native';
 
 const ink='#f5f5f5', gray='#a3a3a3', accent='#82adff', green='#58cf93';
 const clean = s => String(s || '').replace(/[\u2018\u2019]/g,"'").replace(/[\u201c\u201d]/g,'"')
@@ -44,12 +44,11 @@ function read(id='',cursor='') {
   if (!body || body[0]!=='{') throw Error(errors[body] || 'Could not load T3.');
   try {return JSON.parse(body);} catch {throw Error('Invalid response.');}
 }
-function chats() {
-  const data=read();
+function chats(data=read()) {
   if(!Array.isArray(data.projects)||!Array.isArray(data.threads)) throw Error('Unsupported T3 version.');
   const machine=clean(data.environment?.label||data.environment?.name)||globalThis.t3Origin;
   const byId=new Map(data.projects.filter(p=>!p.archivedAt&&!p.deletedAt).map(p=>[p.id,{id:p.id,workspaceRoot:p.workspaceRoot||p.id,title:clean(p.title)||'No project'}]));
-  let rows=data.threads.filter(t=>!t.archivedAt&&!t.deletedAt).map(t=>({
+  let rows=data.threads.filter(t=>!t.archivedAt&&!t.deletedAt&&t.settledOverride!=='settled'&&!(t.settledOverride==null&&t.settledAt)).map(t=>({
     modelSelection:{provider:t.modelSelection?.provider,instanceId:t.modelSelection?.instanceId||t.providerInstanceId||t.modelSelection?.provider||'codex',model:t.modelSelection?.model||'default'},
     pinnedAt:t.pinnedAt,pinOrderKey:t.pinOrderKey,createdAt:t.createdAt||t.updatedAt,
     id:t.id,cwd:t.worktreePath||byId.get(t.projectId)?.workspaceRoot,title:clean(t.title)||'Untitled',project:byId.get(t.projectId),
@@ -251,6 +250,7 @@ function stayMenu(parent){
 // Which saved sign-in to use at start. Stay signed in resumes without a code;
 // a local-code vault is never opened without its code.
 function startup(){
+  if(globalThis.t3ServerSetup)return {mode:'',error:''};
   const kept=keptSession(),locked=savedSession();
   if(kept==='ok'){
     try{resumeSession();return {mode:'',error:''};}
@@ -327,11 +327,41 @@ function padKey(panel,key,show){
     show({...panel,keys:null,index:0,text:(panel.text+letter).slice(0,255)});
   }else show({...panel,keys:k.split(''),group:panel.index,index:0});
 }
+// The PS5 keyboard is the first row of the code and address screens, and
+// selected first: Cross (or Right) opens it, its text arrives as 'draft'
+// (mount.js's TextInput). The controller's groups sit under it.
+const keyboardLabel='PS5 keyboard';
+function KeyboardRow({selected,onText,initial=''}){
+  const text={fontSize:12,color:selected?bg:ink};
+  // Only the address can prefill the keyboard. Codes always open blank.
+  return <View style={{height:25,borderRadius:6,paddingHorizontal:8,justifyContent:'center',backgroundColor:selected?ink:surface}}>
+    <Text style={text}>{keyboardLabel}</Text>
+    {selected&&<TextInput autoFocus defaultValue={initial} style={{position:'absolute',height:0,width:0}}
+      onSubmitEditing={e=>onText(e.nativeEvent.text)}/>}
+  </View>;
+}
+function PadKeys({options,index,offset}){
+  return <View style={{flexDirection:'row',flexWrap:'wrap',gap:5}}>
+    {options.map((s,i)=><Text key={i} style={{textAlign:'center',width:s.length>6?153:72,lineHeight:25,fontSize:12,borderRadius:6,
+      backgroundColor:i+offset===index?ink:surface,color:i+offset===index?bg:ink}}>{s}</Text>)}
+  </View>;
+}
+// Pairing and local codes: 12 of A-Z and 2-9. Typed codes may carry spaces,
+// hyphens and lower case (as T3 shows them); anything else is refused.
+const codeLetters='ABCDEFGHIJKLMNOPQRSTUVWXYZ23456789';
+export function typedCode(text){
+  const code=String(text??'').replace(/[\s-]+/g,'').toUpperCase();
+  return code.length===12&&[...code].every(c=>codeLetters.includes(c))?code:'';
+}
 const alphabet=['ABCDEF','GHIJKL','MNOPQR','STUVWX','YZ2345','6789'];
 const initialPair={code:'',index:0,group:null};
-function PairScreen({state,error,mode}){
+// Rows with no group open: the keyboard (0), the six groups (1-6), then
+// Change address on a store build's pairing screen.
+const changeAddress='Change address';
+function pairRows(mode){return [keyboardLabel,...alphabet,...(globalThis.t3Portable===true&&!mode?[changeAddress]:[])];}
+function PairScreen({state,error,mode,onText}){
   const full=state.code.length===12;
-  const options=state.group===null?alphabet:alphabet[state.group].split('');
+  const rows=pairRows(mode);
   return <View style={{flex:1,padding:13,gap:10,backgroundColor:bg}}>
     <Text style={{color:ink,fontSize:17,fontWeight:'bold'}}>{mode==='unlock'?'Unlock this console':mode==='save'?'Choose a local code':mode==='confirm'?'Repeat local code':'Pair with T3 Code'}</Text>
     {mode&&<Text style={caption}>{mode==='unlock'?'Remembered sign-in. Enter your local code. Left on empty to pair again.':
@@ -339,11 +369,36 @@ function PairScreen({state,error,mode}){
     <Text style={caption}>{globalThis.t3Origin}   /   Unencrypted LAN</Text>
     <Text style={{fontSize:14,color:ink}}>{'*'.repeat(state.code.length)+'_'.repeat(12-state.code.length)}</Text>
     {full?<Text style={{color:accent,fontSize:14}}>{pickKey+(mode?' to continue':' to connect')}</Text>:
-      <View style={{flexDirection:'row',flexWrap:'wrap',gap:5}}>
-        {options.map((s,i)=><Text key={i} style={{textAlign:'center',width:72,lineHeight:25,fontSize:12,borderRadius:6,
-          backgroundColor:i===state.index?ink:surface,color:i===state.index?bg:ink}}>{s}</Text>)}
-      </View>}
+      state.group===null?<View style={{gap:5}}>
+        <KeyboardRow selected={state.index===0} onText={onText}/>
+        <PadKeys options={rows.slice(1)} index={state.index} offset={1}/>
+      </View>:<PadKeys options={alphabet[state.group].split('')} index={state.index} offset={0}/>}
     <Text style={{...caption,color:error?'#ffb383':gray}}>{error||'Up / Down to choose. '+pickKey+' to select. Left to return or erase.'}</Text>
+  </View>;
+}
+// A store build's T3 address (adapter.h's t3SetServer): typed in on the
+// phone, saved to server.txt. Shown at start while there is no usable
+// address (nothing connects until then), and from Change T3 address.
+const addressGroups=['12345','67890','.:'];
+const addressRows=[keyboardLabel,...addressGroups,'Save'];
+const initialAddress={text:'',index:0,group:null};
+function AddressScreen({state,error}){
+  if(state.saved)return <View style={{flex:1,padding:13,gap:10,backgroundColor:bg}}>
+    <Text style={{color:ink,fontSize:17,fontWeight:'bold'}}>Address saved</Text>
+    <Text style={{color:ink,fontSize:13,lineHeight:17}}>{'Close T3 Code and open it again to connect to '+state.saved+'.'}</Text>
+  </View>;
+  const initial=state.text||(state.change?globalThis.t3Origin:'192.168.1.50:3773');
+  const options=state.group===null?addressRows.slice(1):addressGroups[state.group].split('');
+  return <View style={{flex:1,padding:13,gap:10,backgroundColor:bg}}>
+    <Text style={{color:ink,fontSize:17,fontWeight:'bold'}}>T3 address</Text>
+    <Text style={caption}>Your PC's IP address and T3's port</Text>
+    <Text style={{fontSize:14,color:state.text?ink:gray}}>{initial}</Text>
+    {state.group===null?<View style={{gap:5}}>
+      <KeyboardRow selected={state.index===0} onText={state.onText} initial={initial}/>
+      <PadKeys options={options} index={state.index} offset={1}/>
+    </View>:<PadKeys options={options} index={state.index} offset={0}/>}
+    <Text style={{...caption,color:error||state.problem==='invalid'?'#ffb383':gray}}>{error||(state.problem==='invalid'?'The saved address isn\'t valid. Enter it again.':
+      'Up / Down to choose. '+pickKey+' to select. Left to erase'+(state.change?' or go back.':'.'))}</Text>
   </View>;
 }
 // What the controller does here, as [key, label] pairs for Hints. Right's
@@ -388,6 +443,43 @@ export default function Root(){return <Recover><App/></Recover>;}
 function App(){
   const [boot]=React.useState(startup);
   const [mode,setMode]=React.useState(boot.mode);
+  // A store build with no usable address yet starts here (AddressScreen).
+  const [address,setAddress]=React.useState(()=>globalThis.t3ServerSetup?{...initialAddress,problem:globalThis.t3ServerSetup}:null);
+  // Text from the PS5 keyboard, held only until onButton('typed') reads it.
+  const typed=React.useRef(null);
+  function onText(text){typed.current=text;onButton('typed');}
+  function submitAddress(text){
+    const value=String(text??'').trim();
+    const result=globalThis.t3SetServer?.(value);
+    if(result==='ok'){
+      // First address of this run: nothing had connected. Start as usual.
+      delete globalThis.t3ServerSetup;
+      const b=startup();
+      setAddress(null);setEntry(initialPair);setMode(b.mode);setError(b.error);
+    }else if(result==='restart')setAddress({...initialAddress,saved:value});
+    else setError(result==='unsaved'?"Couldn't save it. Try again.":'Enter an IP address and port, like 192.168.1.50:3773.');
+  }
+  // A full pairing or local code, from the controller or the keyboard.
+  function enterCode(code){
+    setEntry(initialPair);
+    if(mode==='save'){
+      firstCode.current=code;setMode('confirm');return;
+    }
+    if(mode==='confirm'){
+      if(code!==firstCode.current){setError('Codes differ. Try again.');return;}
+      saveSession(code);firstCode.current='';setMode('');return;
+    }
+    const unlock=mode==='unlock';
+    if(unlock)restoreSession(code);
+    else {
+      pair(code);
+      globalThis.localSession?.('forget');
+    }
+    setMode('');
+    setStack([chats()]);
+    // Opt-in only, offered once per pairing. Not now is selected first.
+    if(!unlock&&globalThis.localSession)show(rememberMenu('Keep sign-in?',null));
+  }
   const firstCode=React.useRef('');
   const later=React.useRef(null);
   function beginSave(){show(null);setEntry(initialPair);setMode('save');}
@@ -431,6 +523,9 @@ function App(){
   globalThis.readerScroll=chat && !error && !panel;
   globalThis.readerDetail=!!(panel?.review||panel?.detail||panel?.preview);
   globalThis.readerOlder=chat && !!(page.cursor || timeline.length-page.skip>10);
+  const liveList=direct&&autoRefresh&&newThread&&!panel&&!error&&!pairing&&!address&&!page.loading;
+  globalThis.readerChats=!!liveList;
+  React.useEffect(()=>{if(liveList)return stopChats;},[liveList]);
   globalThis.readerLive=autoRefresh && chat && !page.older && !error && (!panel||!!panel.output);
   // A tab showing Loading (or a press kept for its result): the next frame
   // comes at once and runs it (the adapter's 'load').
@@ -485,7 +580,7 @@ function App(){
   function filter(label,match,action={type:'select',tab:'threads'}){
     const all=page.all||page.rows, {loading,...base}=page;
     dispatch(action);
-    replace({...base,section:null,all,index:0,title:label,rows:all.filter(match)});
+    replace({...base,section:null,all,match,index:0,title:label,rows:all.filter(match)});
     show(null);
   }
   function startDraft(){
@@ -498,6 +593,7 @@ function App(){
   // Keep Pulls in the signed-in screen stack. Never retain the old Chats
   // rows or project list when a manual refresh replaces them.
   function refreshChats(){
+    stopChats();
     const fresh=chats(), pulls=page.section==='pullRequests'?page:page.slots?.pullRequests;
     if(pulls && !pulls.failed && Date.now()-pulls.fetchedAt<300000){
       const {slots,...list}=pulls;
@@ -672,7 +768,7 @@ function App(){
   function create(panel){
     const created=launchThread(panel.draft,panel.text,newT3RequestId(),panel.file);
     const all=page.all||page.rows;
-    const home={...page,section:null,slots:undefined,all:undefined,index:0,title:'Chats',rows:[created,...all.filter(t=>t.id!==created.id)]};
+    const home={...page,section:null,slots:undefined,all:undefined,match:undefined,index:0,title:'Chats',rows:[created,...all.filter(t=>t.id!==created.id)]};
     dispatch({type:'select',tab:'threads'});
     setModel(null);
     setStack([home]);
@@ -769,6 +865,28 @@ function App(){
     if(globalThis.desktopTest===true&&raw==='t3break'){globalThis.t3Break=globalThis.inputText;return;}
     // (A late Circle from a step that's gone: never Left's Filters on a list.)
     if(raw==='circle'&&!globalThis.circleBack)return;
+    if(address){
+      const key=controlKey(raw);
+      const {text,group,index}=address;
+      if(address.saved||!['up','down','left','right','typed','failed'].includes(key))return;
+      setError('');
+      const a={...address,problem:''};   // (the saved file's problem shows until a key)
+      if(key==='typed'){const t=typed.current;typed.current=null;submitAddress(t);return;}
+      if(key==='failed'){setAddress({...a,group:null,index:1});setError("The keyboard didn't open. Use the buttons instead.");return;}
+      if(key==='left'){
+        if(group!==null)setAddress({...a,group:null,index:group+1});
+        else if(text)setAddress({...a,text:text.slice(0,-1)});
+        else if(address.change)setAddress(null);
+        return;
+      }
+      const count=group===null?addressRows.length:addressGroups[group].length;
+      if(key==='up'||key==='down')setAddress({...a,index:(index+(key==='up'?-1:1)+count)%count});
+      else if(group!==null)setAddress({...a,text:(text+addressGroups[group][index]).slice(0,21),group:null,index:group+1});
+      else if(addressRows[index]==='Save')submitAddress(text);
+      else if(index>0)setAddress({...a,group:index-1,index:0});
+      // (index 0: Cross or Right opens the PS5 keyboard, mount.js)
+      return;
+    }
     // A Pulls read in the background (ahead.js): 'async' when the adapter saw
     // it land, else any key moves it on. Once it changed the screen, a press
     // that came with it works on the result in the frame after ('load').
@@ -798,33 +916,37 @@ function App(){
       if(direct&&(!paired()||mode)){
         if(key==='poll'||key==='open')return;
         const {code,group,index}=entry;
-        const count=group===null?alphabet.length:alphabet[group].length;
+        const rows=pairRows(mode);
+        const count=group===null?rows.length:alphabet[group].length;
         setError('');
+        // The PS5 keyboard: closed without text changes nothing; one that
+        // won't open leaves the controller's groups selected.
+        if(key==='cancel')return;
+        if(key==='failed'){setEntry({...entry,group:null,index:1});setError("The keyboard didn't open. Use the letters instead.");return;}
+        if(key==='typed'){
+          const t=typed.current;typed.current=null;
+          const c=typedCode(t);
+          if(!c){setEntry(initialPair);setError("That isn't a 12-character code. Try again.");return;}
+          enterCode(c);
+          return;
+        }
         if(key==='left'&&!code&&group===null&&mode){
           firstCode.current='';setMode('');return;
         }
-        if(key==='left')setEntry({...initialPair,code:group===null?code.slice(0,-1):code});
-        else if(key==='right'&&code.length===12){
-          setEntry(initialPair);
-          if(mode==='save'){
-            firstCode.current=code;setMode('confirm');return;
+        // Back from a group, or erase: the first group stays selected (the
+        // keyboard once the code is empty again).
+        if(key==='left'){
+          const rest=group===null?code.slice(0,-1):code;
+          setEntry({code:rest,group:null,index:group===null&&!rest?0:1});
+        }
+        else if(key==='right'&&code.length===12)enterCode(code);
+        else if(code.length<12){
+          if(key==='right'){
+            if(group!==null)setEntry({code:code+alphabet[group][index],group:null,index:1});
+            else if(rows[index]===changeAddress)setAddress({...initialAddress,change:true});
+            else if(index>0)setEntry({code,group:index-1,index:0});
+            // (index 0: Cross or Right opens the PS5 keyboard, mount.js)
           }
-          if(mode==='confirm'){
-            if(code!==firstCode.current){setError('Codes differ. Try again.');return;}
-            saveSession(code);firstCode.current='';setMode('');return;
-          }
-          const unlock=mode==='unlock';
-          if(unlock)restoreSession(code);
-          else {
-            pair(code);
-            globalThis.localSession?.('forget');
-          }
-          setMode('');
-          setStack([chats()]);
-          // Opt-in only, offered once per pairing. Not now is selected first.
-          if(!unlock&&globalThis.localSession)show(rememberMenu('Keep sign-in?',null));
-        }else if(code.length<12){
-          if(key==='right')setEntry(group===null?{code,group:index,index:0}:{...initialPair,code:code+alphabet[group][index]});
           if(key==='up'||key==='down')setEntry({...entry,index:(index+(key==='up'?-1:1)+count)%count});
         }
         return;
@@ -835,6 +957,23 @@ function App(){
         else if(!page)replace(chats());
         return;
       }
+      if(key==='chatsPoll'){
+        if(!liveList)return;
+        try{
+          const data=pollChats();
+          if(!data)return;
+          const fresh=chats(data);
+          const rows=page.match?fresh.rows.filter(page.match):fresh.rows;
+          const selected=rows.findIndex(t=>t.id===page.rows[page.index]?.id);
+          const index=selected<0?Math.max(0,Math.min(page.index,rows.length-1)):selected;
+          replace({...page,projects:fresh.projects,environment:fresh.environment,
+            all:page.match?fresh.rows:undefined,rows,index});
+        }catch(e){
+          if(!paired())throw e;
+          setStale(true);
+        }
+        return;
+      }
       if(key==='poll'){
         if(panel?.output)terminal(panel.parent,true);
         else if(globalThis.readerLive)replace(conversation(page));
@@ -842,7 +981,8 @@ function App(){
       }
       // Home lists. L1/R1 switch the main tabs from anywhere on the list, and
       // Left/Right too wherever nothing else uses them (rows, New thread, the
-      // header). Tabs stop at Chats and at the last list, no wrap.
+      // header). Tabs stop at Chats; one step past the last list (Usage)
+      // opens Settings, where L1 comes back and R1 stays. No wrap.
       // Rows: Up/Down move, Cross opens once, Up on the first row reaches
       // New thread (Chats, direct) or the chips (Pulls, Issues, Usage), then
       // the header: Chats' filter button, or the Pulls / Issues picker.
@@ -854,6 +994,7 @@ function App(){
       // opens and Left goes back or opens the filters, as before.
       const switchTab=step=>{
         const at=lists.indexOf(tabs.selectedTab);
+        if(step>0&&at===lists.length-1){settings();return;}
         const next=at<0?lists[0]:lists[at+step];
         if(!next||next===tabs.selectedTab&&at>=0)return;
         setFocus(null);
@@ -1105,6 +1246,14 @@ function App(){
         }
         if(panel.editing){
           if(key==='failed')show({...panel,editing:false,pad:true,text:panel.text||'',index:0});
+          return;
+        }
+        // Settings sits after the last list: L1 returns to it (same row), R1 stays.
+        if(panel.settings&&(key==='pageUp'||key==='pageDown')){
+          if(key==='pageUp'){
+            show(null);
+            if(tabs.selectedTab!==lists[lists.length-1])selectTab({type:'select',tab:lists[lists.length-1]});
+          }
           return;
         }
         if(panel.rows&&!panel.confirm&&(key==='pageUp'||key==='pageDown')){
@@ -1364,7 +1513,14 @@ function App(){
       else setError(short(clean(e.message),90));
     }
   };
-  if(pairing)return <PairScreen mode={mode} state={entry} error={error}/>;
+  if(address){
+    // Circle backs out of a group, erases, or returns to pairing; on the
+    // empty first screen it leaves the app.
+    globalThis.circleBack=!address.saved&&(address.group!==null||!!address.text||!!address.change);
+    globalThis.readerLoad=globalThis.frameSoon=false;
+    return <AddressScreen state={{...address,onText}} error={error}/>;
+  }
+  if(pairing)return <PairScreen mode={mode} state={entry} error={error} onText={onText}/>;
   const info=error||(page?.loading?'Loading...':!page?pickKey+' to connect':'');
   const pending=page?.canWrite && page.approvals.length;
   const status=stale?'Offline':page?.older?'History':pending?'Review '+pending:!autoRefresh?'Paused':page?.status==='running'?'Working':'Live';

@@ -56,7 +56,7 @@ except Exception:  # pictures are a debugging aid only
 
 KEYS = ["open", "up", "down", "left", "right", "pageUp", "cross", ""]
 OPEN, UP, DOWN, LEFT, RIGHT, L1, CROSS, IDLE = range(8)
-PAIR = [RIGHT, RIGHT] * 12 + [RIGHT]  # 12 x A, the fixture's synthetic code
+PAIR = [DOWN] + [RIGHT, RIGHT] * 12 + [RIGHT]  # 12 x A, the fixture's synthetic code  # Down: past Type with PS5 keyboard to the first group
 # The menus as reader.jsx draws them (rememberMenu, stayMenu, settings()):
 STAY = [DOWN, DOWN, RIGHT]  # Keep sign-in?: Not now, Lock..., Stay signed in
 CONFIRM_STAY = [DOWN, RIGHT]  # Stay signed in?: Cancel, Stay signed in

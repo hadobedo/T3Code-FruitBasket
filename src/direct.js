@@ -164,6 +164,22 @@ export function snapshot(data){
   return {rows,checkpoint,worktreePath:p.thread?.worktreePath,modelSelection:p.thread?.modelSelection,approvals:approvals(p,visible),cursor:data.historyCursor||data.nextCursor,status:runs[runs.length-1]?.status};
 }
 let machineLabel;
+let nextChats=0;
+export function stopChats(){
+  globalThis.t3Chats?.();
+  nextChats=0;
+}
+export function pollChats(){
+  if(!globalThis.t3Chats||Date.now()<nextChats)return null;
+  nextChats=Date.now()+2500;
+  const auth=sessionAuth();
+  if(!auth)return null;
+  const raw=globalThis.t3Chats(auth.token,auth.scheme);
+  if(raw==null)return null;
+  const data=parse(raw);
+  if(!data.environment?.name&&!data.environment?.label&&machineLabel)data.environment={label:machineLabel};
+  return data;
+}
 export function readDirect(id,cursor){
   if(!token)throw Error('Pair this phone first.');
   if(!id){
@@ -352,6 +368,7 @@ export function canKeep(){return direct&&!!token&&scheme==='DPoP'&&!!globalThis.
 export function sessionMode(){return kept?'kept':savedSession()==='ok'?'locked':'';}
 // Sign out, or T3 refused the session: wipe it, its key and both saved files.
 export function forgetSession(){
+  stopChats();
   machineLabel=undefined;
   forgetLists();
   token='';scheme='Bearer';expiresAt=0;kept=false;

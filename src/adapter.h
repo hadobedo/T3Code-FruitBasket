@@ -9,6 +9,29 @@ struct Adapter {
   void install(jsi::Runtime &rt) {
     installReader(rt);
     rt.global().setProperty(rt, "t3Origin", jsi::String::createFromUtf8(rt, reader::origin));
+    // Store build: the address is typed in on the phone (reader.jsx's
+    // ServerSetup). Without a usable server.txt t3ServerSetup says why
+    // ("missing" or "invalid") and nothing connects until t3SetServer
+    // takes an address. The typed text is not kept or logged here.
+    if (reader::portable) {
+      rt.global().setProperty(rt, "t3Portable", true);
+      if (!reader::configured)
+        rt.global().setProperty(rt, "t3ServerSetup",
+                                jsi::String::createFromUtf8(rt, reader::startSetting.problem));
+      rt.global().setProperty(
+          rt, "t3SetServer",
+          jsi::Function::createFromHostFunction(
+              rt, jsi::PropNameID::forAscii(rt, "t3SetServer"), 1,
+              [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args,
+                 size_t n) -> jsi::Value {
+                auto result = reader::setServer(
+                    n && args[0].isString() ? args[0].asString(rt).utf8(rt) : std::string());
+                if (result == "ok")
+                  rt.global().setProperty(
+                      rt, "t3Origin", jsi::String::createFromUtf8(rt, reader::origin));
+                return jsi::String::createFromAscii(rt, result);
+              }));
+    }
 #ifdef RN_RAW_KEYS
     // The SDK's keys.h (runtime.cpp includes it first) hands Cross to the app
     // as Right without padButtons, so the hints can show Cross.
@@ -110,6 +133,7 @@ struct Adapter {
       bool ahead = set(rt, "readerAhead");
       if (ahead && pump(rt))
         return "async";
+      if (set(rt, "readerChats")) return "chatsPoll";
       if (follow && flag("readerLive"))
         return "poll";
       // Pulls' Loading waiting for that read (frameSoon): no JS frame and no

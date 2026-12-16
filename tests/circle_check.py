@@ -54,14 +54,16 @@ if __name__ == "__main__":
         # The pairing code is the first screen: Circle leaves the app there.
         start = key(OPEN)
         assert key(CIRCLE) == start == key(TICK)
-        # In a group Circle backs out to the groups like Left.
+        # In a group Circle backs out to the groups like Left (Down first:
+        # past Type with PS5 keyboard to the first group).
+        first = key(DOWN)
         group = key(RIGHT)
-        assert group != start and key(CIRCLE) == start
+        assert first != start and group != first and key(CIRCLE) == first
         key(RIGHT)
         moved = key(DOWN)
-        assert moved != group and key(CIRCLE) == start
+        assert moved != group and key(CIRCLE) == first
         # Pair (as check.py), then Not now to Remember this console.
-        for k in [RIGHT, DOWN, RIGHT] * 12 + [RIGHT] + [RIGHT, RIGHT] * 12 + [RIGHT, RIGHT]:
+        for k in [RIGHT, DOWN, RIGHT] * 12 + [RIGHT] + [DOWN] + [RIGHT, RIGHT] * 12 + [RIGHT, RIGHT]:
             key(k)
         chats = key(TICK)
         # The chat list: Circle changes nothing (it's the game's: it leaves

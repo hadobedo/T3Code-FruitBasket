@@ -10,7 +10,7 @@ repositories, then one pull request, and a failed pull request detail.
 Each time R1 from the list or Cross on the bar's Pulls must show the Pulls
 header and bar (the same as a working Pulls), Cross must read the list again,
 Circle must go back without a request, Left/Right switch tabs as on any list
-(stopping at Chats and Usage, no wrap), and every press must read the list at
+(stopping at Chats; past Usage only Settings, no wrap), and every press must read the list at
 most once. Issues shares the bar's slot with Pulls: the header picker swaps
 them and the slot keeps the one picked.
 
@@ -203,6 +203,7 @@ try:
     (work / "app/build").mkdir(parents=True)
     app = App(work / "app")
     app.key(OPEN)
+    app.key(DOWN)  # Down: past Type with PS5 keyboard to the first group
     for _ in range(12):
         app.key(RIGHT)
         app.key(RIGHT)
@@ -302,13 +303,18 @@ try:
     assert app.key(LEFT).tobytes() == pulls.tobytes()
     assert app.key(L1).tobytes() == last.tobytes()
 
-    # 8. Usage is the last tab: R1 and Right stay there, no wrap to Chats.
+    # 8. Usage is the last list: R1 or Right past it opens Settings, where
+    # R1 stays and L1 comes back to Usage. No wrap to Chats, no reads.
     lists = len(requests())
     assert app.key(R1).tobytes() == pulls.tobytes()
     app.key(R1)  # Usage: Loading, then its read
     usage = app.key(IDLE, "usage")
-    assert app.key(R1).tobytes() == usage.tobytes(), "R1 wrapped past Usage"
-    assert app.key(RIGHT).tobytes() == usage.tobytes(), "Right wrapped past Usage"
+    settings = app.key(R1, "settings")
+    assert settings.tobytes() != usage.tobytes(), "R1 past Usage did not open Settings"
+    assert app.key(R1).tobytes() == settings.tobytes(), "R1 moved past Settings"
+    assert app.key(L1).tobytes() == usage.tobytes(), "L1 from Settings did not return to Usage"
+    assert app.key(RIGHT).tobytes() == settings.tobytes(), "Right past Usage did not open Settings"
+    assert app.key(L1).tobytes() == usage.tobytes()
     assert app.key(L1).tobytes() == pulls.tobytes()
     assert len(requests()) == lists, requests()
 
@@ -386,7 +392,7 @@ try:
     assert requests()[lists:] == ["shell", "list 7"], requests()
     print("Pulls tabs: lost, unreadable, empty and failed detail all keep Pulls; Circle and Left go back;"
           " Loading shows at once, one read per press, a press on Loading waits for it;"
-          " tabs stop at Chats and Usage; the shared slot keeps Issues once picked")
+          " tabs stop at Chats and go past Usage only to Settings; the shared slot keeps Issues once picked")
 finally:
     for child in children:
         child.kill()

@@ -72,6 +72,7 @@ try:
     time.sleep(0.3)
     assert proxy.poll() is None and renderer.poll() is None
     key("open")
+    key("down")  # Down: past Type with PS5 keyboard to the first group
     for _ in range(12):
         key("right")
         key("right")

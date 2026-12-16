@@ -1,4 +1,7 @@
-// Trusted LAN only. HTTP and WebSocket share the same fixed T3 origin.
+// Trusted LAN only. HTTP and WebSocket share the same T3 origin, fixed for
+// the app's run: baked into a build with T3_HOST, or read once at start from
+// server.txt in a store build (server_file.h). No usable address: nothing
+// connects at all.
 // No redirects, proxy, cookie jar or automatic write retries.
 // Sessions paired with this device's key (DPoP) send a fresh proof from
 // lan_proof.h on every request; older Bearer sessions still work.
@@ -6,6 +9,7 @@
 #include "random.h"
 #include "http.h"
 #include "lan_proof.h"
+#include "server_file.h"
 #include <algorithm>
 #include <arpa/inet.h>
 #include <cctype>
@@ -20,20 +24,68 @@
 namespace reader {
 #ifdef __PROSPERO__
 #include "origin.h"
+#ifdef T3_PORTABLE
+static const char *const serverFile = serverfile::path;
+static const serverfile::Setting startSetting = serverfile::load(serverFile);
 #else
-constexpr auto server = "127.0.0.1";
+static const char *const serverFile = nullptr;
+static const serverfile::Setting startSetting{bakedServer, bakedPort, {}};
+#endif
+#else
 // Desktop tests only: T3_TEST_PORT points the app at a loopback fixture on
 // another port, and testClock moves the proof clock with the fixture's.
-static const int port = getenv("T3_TEST_PORT") ? atoi(getenv("T3_TEST_PORT")) : 43774;
+// T3_TEST_SERVER_FILE makes it a store build with that file as server.txt.
+static const char *const serverFile = getenv("T3_TEST_SERVER_FILE");
+static const serverfile::Setting startSetting =
+    serverFile ? serverfile::load(serverFile)
+               : serverfile::Setting{
+                     "127.0.0.1",
+                     getenv("T3_TEST_PORT") ? atoi(getenv("T3_TEST_PORT")) : 43774, {}};
 inline int64_t testClock = 0;
 #endif
-static const std::string origin =
-    std::string(server) + ":" + std::to_string(port);
+// The address can change once per run at most: from unconfigured (nothing has
+// ever connected, no saved sign-in was read) to the one the user typed in.
+// Unconfigured: an empty address, port 0 and an empty origin. Socket refuses
+// to start, and signin.h / vault.h match no saved sign-in to an empty origin.
+static const bool portable = serverFile != nullptr;
+static bool configured = false;
+static std::string serverHost;
+static const char *server = "";
+static int port = 0;
+static std::string origin;
 // This device's proof key for the current DPoP session. Memory only, except
 // when the user opts in to keeping the sign-in (signin.h).
 inline lanproof::DeviceKey deviceKey;
-inline const std::optional<lanproof::Origin> proofOrigin =
-    lanproof::Origin::parse("http://" + origin);
+static std::optional<lanproof::Origin> proofOrigin;
+static bool useServer(const serverfile::Setting &s) {
+  if (configured || !s.ok())
+    return false;
+  serverHost = s.host;
+  server = serverHost.c_str();
+  port = s.port;
+  origin = serverHost + ":" + std::to_string(port);
+  proofOrigin = lanproof::Origin::parse("http://" + origin);
+  configured = true;
+  return true;
+}
+static const bool startConfigured = useServer(startSetting);
+// The address the user typed in (store builds only): "invalid", "fixed" (a
+// build with T3_HOST), "unsaved" (server.txt couldn't be written), "ok"
+// (saved and in use now) or "restart" (saved, used from the next start: an
+// address already in use never changes under a running app).
+static std::string setServer(const std::string &text) {
+  auto s = serverfile::parse(text);
+  if (!s.ok())
+    return "invalid";
+  if (!portable)
+    return "fixed";
+  if (!serverfile::save(serverFile, s))
+    return "unsaved";
+  if (configured)
+    return "restart";
+  useServer(s);
+  return "ok";
+}
 // Seconds to wait for a WebSocket RPC reply once the request is sent: 10,
 // like connecting and the upgrade. Only the read-only Pulls list waits a
 // minute: T3 answers a cold one only after reading every repository from its
@@ -151,6 +203,12 @@ static Prepared prepareHttp(const std::string &path, const std::string &token,
 }
 struct Socket : rn::Socket {
   Socket():rn::Socket(reader::server,reader::port){}
+  // Fails closed before any socket when no T3 address is set.
+  std::string start(const std::string &request) {
+    if (!configured)
+      return "offline";
+    return rn::Socket::start(request);
+  }
   std::string masks; // dispatch: the prepared masks, used up front to back
   std::string http(const std::string &path, const std::string &token,
                    const std::string &body, const std::string &scheme = "Bearer") {

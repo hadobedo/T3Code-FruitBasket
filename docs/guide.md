@@ -8,12 +8,14 @@ Open **T3 Code** on the phone.
 
 - Up and Down move the highlight. Hold to speed up. Cross opens or picks what's highlighted. Left goes back one step. Circle should do the same. On the chat list and the pairing screen, Circle closes the app.
 - The line at the bottom shows what each button does on the current screen. In a menu, it names the highlighted choice. In menus and conversations Right works like Cross.
-- On the lists, Left and Right (or L1 and R1) switch between Chats, Pulls or Issues, and Usage. They stop at the first and last list. Each list keeps its place. In a conversation or a long page, L1 and R1 scroll a page.
+- On a list, L1 and R1 switch between Chats, Pulls or Issues, Usage and Settings. R1 stops at Settings. L1 returns to Usage. Each list keeps its place. In a conversation or a long page, L1 and R1 scroll a page.
 - Threads open at the latest reply. Scroll up to pause updates. Keep pressing Up at the top to load earlier messages. Press Cross or Right to return to the latest reply and resume updates.
 - Left returns to the thread list. Press Up twice from the first chat to reach search and filters. Choose **Projects** to show one project, or **All chats / refresh** to reload.
 - Square, Triangle, L2/R2 and the stick clicks do nothing in the app. The game still gets those buttons while the phone is open, so a shortcut there could also make your character do something.
 
-The React screen runs inside the app on the PS5. It checks the open conversation every three seconds while following the latest reply. Messages appear in time order. Long replies continue across screens. Consecutive tool calls share one row. Press Right at the latest reply and choose **Show tool activity** to see individual steps. Choose **Collapse tool activity** to group them again. The portrait layout uses [T3 mobile’s dark theme](https://github.com/pingdotgg/t3code/blob/6805981a7bab4fed548013aa1d05d34622e972d6/apps/mobile/generated-uniwind-themes.css). [Markdown](https://github.com/hadobedo/FruitBasket/blob/v0.3.0/sdk/react-native/markdown.jsx) supports headings, emphasis, quotes, lists, code and link destinations. Links do not open. Long or complex sections can fall back to plain text. The font supports printable ASCII.
+With **Live updates** on, Chats checks for changes in the background while the list is idle. Settled threads drop out of the list. Your highlight follows the selected thread as other rows move. Allow about six seconds after returning to Chats. Open menus pause list updates.
+
+An open conversation checks for replies every three seconds while following the latest reply. Messages appear in time order. Long replies continue across screens. Consecutive tool calls share one row. Press Right at the latest reply and choose **Show tool activity** to see individual steps. Choose **Collapse tool activity** to group them again. The portrait layout uses [T3 mobile’s dark theme](https://github.com/pingdotgg/t3code/blob/6805981a7bab4fed548013aa1d05d34622e972d6/apps/mobile/generated-uniwind-themes.css). [Markdown](https://github.com/hadobedo/FruitBasket/blob/v0.3.0/sdk/react-native/markdown.jsx) supports headings, emphasis, quotes, lists, code and link destinations. Links do not open. Long or complex sections can fall back to plain text. The font supports printable ASCII.
 
 ## Attachments
 
@@ -77,12 +79,12 @@ The phone displays up to four recent PNG or JPEG previews per page. Images over 
 
 ## Direct connection on a trusted LAN
 
-The PS5 connects straight to the T3 address you set when building. Keep T3 running on that PC with network access enabled.
+The PS5 connects to the address you enter on the phone. Choose **Change address** on the pairing screen to edit it. Keep T3 running on that PC with network access enabled.
 
-**This connection is unencrypted.** Someone who can observe or change LAN traffic could read your messages, steal the token or change a request. The token can operate tasks and change source control, including repositories and pull requests. Use only on a network where you accept that risk. Choose the address when building the app.
+**This connection is unencrypted.** Someone who can observe or change LAN traffic could read your messages, steal the token or change a request. The token can operate tasks and change source control, including repositories and pull requests. Use only on a network where you accept that risk.
 
 1. In T3 Settings → Sharing & access → Authorized clients, create a new pairing link with only **View environment**, **Operate tasks**, **View diagnostics and usage** and **Change source control**. Make a fresh link each time you pair. Don't use the code `t3 serve` prints when it starts: that sign-in only lasts an hour and can't renew.
-2. On the phone, open **T3 Code**. Use Up and Down to select a group, Right to open it, then choose a character the same way. Left goes back or erases a character.
+2. Enter your PC’s IPv4 address and T3 port on the phone. Use **PS5 keyboard** for the address and pairing code. For D-pad entry, use Up and Down to select a group, then Cross to open it and pick a character. Left goes back or erases a character.
 3. After all 12 characters, press Cross or Right to connect. The code is masked. The console shows up in Authorized clients as **FruitBasket PS5 LAN**, or as the client label you typed when making the link. Revoke it there to remove access.
 
 
@@ -93,14 +95,14 @@ By default you pair again each time the app starts. After pairing, the app asks 
 - **Lock with a local code**: enter a new 12-character code twice. Pick random characters and don't reuse your T3 pairing code. Next start, the app asks for that code instead of a pairing code. The app encrypts the sign-in with a key made from your code and never saves it unlocked.
 - **Stay signed in on this PS5**: no code. The app reconnects by itself after it restarts. **Anyone who can copy files from this PS5 can copy this sign-in and use T3 as you, and nothing locks it per user.** The app shows this warning and starts on **Cancel** before saving anything. Only offered when your T3 can renew sessions for this console. Older T3 versions only get the local code. A sign-in from the `t3 serve` startup code still ends after an hour, even if this option shows up, so pair with a regular pairing link first.
 
-Either way the saved sign-in only works with the T3 address the app was built for, and it only protects the saved file. LAN traffic is still unencrypted.
+Either way the saved sign-in only works with the T3 address you paired with, and it only protects the saved file. LAN traffic is still unencrypted.
 
 - When pairing, the PS5 makes a new key of its own and T3 ties the session to it, so a copied token alone is useless without that key. T3 gives out a new token every hour while you use the app. Idle for 30 days and T3 ends the session, so you pair again.
 - If T3 is offline when the app starts, it shows Connection lost. Press Cross or Right to try again. Your saved sign-in stays.
 - If the PS5 clock is off by more than 5 minutes, T3 refuses the request. The app asks you to check the date and time and keeps your sign-in.
 - If you revoke the client in desktop T3 or the session runs out, the app deletes the saved sign-in and asks you to pair again.
 - A wrong local code or a mistyped pairing code keeps the saved sign-in. Left on an empty unlock screen lets you pair instead, which replaces it.
-- If the app was rebuilt for a different T3 address, it asks you to pair and replaces the old saved sign-in.
+- If you change the T3 address, it asks you to pair and replaces the old saved sign-in.
 
 **Sign out** forgets this console, including the saved sign-in and the key. Revoke **FruitBasket PS5 LAN** (or your own client label) in desktop T3 to end the session on the server too.
 

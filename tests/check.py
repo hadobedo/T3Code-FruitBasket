@@ -94,7 +94,8 @@ if __name__ == "__main__":
         # B x 12 receives an excessive grant. The phone must stay on pairing
         # until A x 12 receives the exact requested scopes. The last Right
         # answers Not now to Remember this console.
-        for key in [0] + [4, 2, 4] * 12 + [4] + [4, 4] * 12 + [4, 4]:
+        # Down (2) first each time: past Type with PS5 keyboard to the groups.
+        for key in [0, 2] + [4, 2, 4] * 12 + [4] + [2] + [4, 4] * 12 + [4, 4]:
             offset += 1
             frame(offset, key)
         frames = [frame(offset + i + 1, key) for i, key in enumerate(keys)]
@@ -431,9 +432,12 @@ if __name__ == "__main__":
         assert limits not in (usage, tokens)
         step(1)
         assert step(9) == usage
-        # Cross on a provider opens its models (Right would switch tabs, and
-        # on Usage, the last tab, stays put).
-        assert step(4) == usage
+        # Right past Usage, the last list, opens Settings (as R1): R1 stays,
+        # L1 comes back to Usage on the same row. Cross on a provider opens
+        # its models.
+        on_settings = step(4, "usage-settings")
+        assert on_settings != usage and step(2, scroll=2) == on_settings
+        assert step(1, scroll=2) == usage
         assert step(9, "usage-models") != usage
         assert step(3) == usage
         # The period chip (Up, Right x 3, Cross): Last 30 days.
@@ -605,7 +609,7 @@ if __name__ == "__main__":
         assert step(4, "remember-menu") != settings
         step(2)
         step(4, "save-sign-in")
-        for key in ([4, 4] * 12 + [4]) * 2:
+        for key in ([2] + [4, 4] * 12 + [4]) * 2:
             step(key)
         saved = Path(build, "test-session.bin")
         assert saved.exists() and b"fixture" not in saved.read_bytes()
@@ -615,7 +619,7 @@ if __name__ == "__main__":
             [binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE, cwd=work.name
         )
         assert step(0, "unlock") != home
-        for key in [4, 4] * 12:
+        for key in [2] + [4, 4] * 12:
             step(key)
         assert step(4, "restored") == home
         print("Encrypted sign-in restored in fresh process")

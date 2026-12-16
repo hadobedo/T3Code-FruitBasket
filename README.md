@@ -6,30 +6,31 @@ You can start a thread, reply with the PS5 keyboard, handle approvals, review pu
 
 **Use a trusted LAN.** The connection is unencrypted. Someone on the network could read your messages or change requests, including actions on your repos.
 
+## Pair
+
+1. Enable network access in T3 on your PC. Go to **Settings → Sharing & access → Authorized clients** and create a pairing link.
+2. Select **View environment**, **Operate tasks**, **View diagnostics and usage** and **Change source control**.
+3. Open **T3 Code** on the in-game phone. Select **PS5 keyboard**. Edit `192.168.1.50:3773` to match your PC’s LAN address and T3 port, then confirm.
+4. Check the address shown on the pairing screen. Enter the 12-character code with the PS5 keyboard, then press Cross to connect. You can also use the D-pad to pick characters.
+
+Press Up from the first chat for **New thread**. L1/R1 switch between Chats, Pulls or Issues, Usage and Settings. Cross opens a row. Circle goes back.
+
+[Controls and features](docs/guide.md) · [Saved sign-ins](docs/guide.md#remember-this-console) · [Optional workspace access](docs/guide.md#optional-workspace-access) · [Builds and tests](docs/development.md)
+
 ## Build
 
 On Linux, put [FruitBasket v0.3.0](https://github.com/hadobedo/FruitBasket/tree/v0.3.0) next to this repo. Install the [SDK prerequisites](https://github.com/hadobedo/FruitBasket/blob/v0.3.0/sdk/react-native/README.md) and `rsvg-convert`. Set `PS5_PAYLOAD_SDK` to your SDK directory and `TMPDIR` to a folder on disk.
 
-Run these from this repo. Replace the example IP and port with your T3 server’s LAN address and port.
+From this repo, run
 
 ```sh
 export FRUITBASKET="$(realpath ../FruitBasket)"
 bash "$FRUITBASKET/sdk/react-native/bootstrap.sh"
 ./setup.sh
-make release T3_HOST=192.168.1.111 T3_PORT=3773
+make release RN_ASPECT=1
 ```
 
 Run `build/install-t3reader.elf` to install it, or `build/t3reader.elf` to try it for one session.
-
-## Pair
-
-1. Enable network access in T3 on your PC. Go to **Settings → Sharing & access → Authorized clients** and create a pairing link.
-2. Select **View environment**, **Operate tasks**, **View diagnostics and usage** and **Change source control**.
-3. Open **T3 Code** on the in-game phone. Enter the 12 characters from the link and press Cross.
-
-Press Up from the first chat for **New thread**. Left and Right switch tabs. Cross opens a row. Circle goes back.
-
-[Controls and features](docs/guide.md) · [Saved sign-ins](docs/guide.md#remember-this-console) · [Optional workspace access](docs/guide.md#optional-workspace-access) · [Builds and tests](docs/development.md)
 
 ## Credits
 

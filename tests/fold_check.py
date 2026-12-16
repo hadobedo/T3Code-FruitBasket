@@ -85,7 +85,7 @@ def run(user_text, label):
         time.sleep(0.3)
         assert proxy.poll() is None and renderer.poll() is None
         # Pair (as check.py), then Not now to Remember this console.
-        for k in [OPEN] + [RIGHT, DOWN, RIGHT] * 12 + [RIGHT] + [RIGHT, RIGHT] * 12 + [RIGHT, RIGHT]:
+        for k in [OPEN, DOWN] + [RIGHT, DOWN, RIGHT] * 12 + [RIGHT] + [DOWN] + [RIGHT, RIGHT] * 12 + [RIGHT, RIGHT]:
             key(k)
         chats = key(TICK)
         # Cross opens the chat (Right on the list switches tabs).
