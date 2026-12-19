@@ -33,6 +33,8 @@ def free_port():
 
 
 os.environ.setdefault("T3_TEST_PORT", str(free_port()))
+# Loading frames are followed at once, as the client does (Chats loads in the frame after Loading)
+os.environ["T3_FOLLOW_SOON"] = "1"
 
 
 def key(k, text=b""):

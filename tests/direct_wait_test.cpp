@@ -166,6 +166,41 @@ static bool noRetry() {
   return poll(&p, 1, 200) == 0;
 }
 
+// HTTP: one request answered after `delay` seconds with a small JSON body
+// (silent: never answered, held open until the app gives up; close_: closed
+// at once). Times socket.http().
+static std::string askHttp(const std::string &path, double delay, double *took,
+                           bool silent = false, bool close_ = false) {
+  std::thread server([&] {
+    int fd = accept(listener, nullptr, nullptr);
+    if (fd < 0)
+      return;
+    std::string got;
+    if (!close_ && readUntil(fd, got, "\r\n\r\n")) {
+      if (silent) {
+        char b;
+        while (recv(fd, &b, 1, 0) > 0) {}   // until the app closes its end
+      } else {
+        std::this_thread::sleep_for(std::chrono::milliseconds(int(delay * 1000)));
+        std::string body = "{\"projects\":[],\"threads\":[]}";
+        std::string reply = "HTTP/1.0 200 OK\r\nContent-Length: " +
+                            std::to_string(body.size()) + "\r\n\r\n" + body;
+        send(fd, reply.data(), reply.size(), MSG_NOSIGNAL);
+      }
+    }
+    close(fd);
+  });
+  std::string result;
+  auto start = std::chrono::steady_clock::now();
+  {
+    reader::Socket socket;
+    result = socket.http(path, "sample-token", "");
+    *took = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+  }
+  server.join();
+  return result;
+}
+
 int main(int argc, char **argv) {
   // Helper for direct_wait.test.mjs: one real dispatch, result on stdout.
   if (argc == 6 && !strcmp(argv[1], "dispatch") && getenv("T3_TEST_PORT")) {
@@ -251,6 +286,28 @@ int main(int argc, char **argv) {
   auto closed = ask(Reply::Close, 0, 0, &took);
   CHECK(closed == "offline");
   CHECK(took < 5);
+
+  // HTTP: the Chats list (the shell snapshot) waits its own longer wait, as
+  // a large T3 history takes T3 9 s or more to read; other reads keep the
+  // reply wait. Running out says "timeout", a closed connection "offline".
+  CHECK(reader::shellWait == 60);
+  reader::replyWait = 1;
+  reader::shellWait = 3;
+  const std::string shellPath = "/api/orchestration/shell?omitIdleSubagents=1&omitOlderSettled=1";
+  auto slowShell = askHttp(shellPath, 2, &took);
+  CHECK(slowShell.rfind("{\"projects\"", 0) == 0);
+  CHECK(took >= 1.8 && took < 3);
+  auto silentShell = askHttp(shellPath, 0, &took, true);
+  CHECK(silentShell == "timeout");
+  CHECK(took >= 2.8 && took < 4.5);
+  auto slowThread = askHttp("/api/orchestration/threads/a/bounded", 2, &took);
+  CHECK(slowThread == "timeout");
+  CHECK(took >= 0.8 && took < 1.8);
+  auto closedShell = askHttp(shellPath, 0, &took, false, true);
+  CHECK(closedShell == "offline");
+  CHECK(took < 0.8);
+  reader::replyWait = 10;
+  reader::shellWait = 60;
 
   // Bounds kept: over 4 MiB is refused before reading it.
   auto big = ask(Reply::TooLarge, 0, 4 * 1024 * 1024 + 64);

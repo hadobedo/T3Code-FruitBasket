@@ -19,7 +19,7 @@ export function paired(){return !!token;}
 const sameScope=s=>typeof s==='string'&&s.split(' ').sort().join(' ')===scope.split(' ').sort().join(' ');
 // '401:dpop:<reason>': T3 refused a proof (clock, replay), not the session.
 function message(raw){
-  return raw==='offline'?'Connection lost.':raw==='413'?'Page too large.':
+  return raw==='offline'?'Connection lost.':raw==='timeout'?'T3 is taking too long to answer. Try again.':raw==='413'?'Page too large.':
     raw==='401:dpop:time_window'?'T3 refused the time. Check the PS5 date and time.':
     /^401:dpop:/.test(raw)?'T3 refused this console\'s proof. Try again.':
     'T3 request failed ('+(/^\d+$/.test(raw)?raw:'invalid response')+').';

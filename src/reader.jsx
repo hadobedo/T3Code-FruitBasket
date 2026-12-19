@@ -492,6 +492,9 @@ function App(){
   const [entry,setEntry]=React.useState(initialPair);
   const [stack,setStack]=React.useState([]);
   const [error,setError]=React.useState(boot.error);
+  // Chats' first read (opening the app, or Retry over an error) runs in the
+  // next frame, so Loading... is on screen while T3 answers (up to a minute).
+  const [connecting,setConnecting]=React.useState(false);
   const [stale,setStale]=React.useState(false);
   const [expanded,expand]=React.useState(false);
   const [model,setModel]=React.useState(null);
@@ -535,7 +538,7 @@ function App(){
   // A pull request opening (panel.pending) and a list refreshing with its
   // rows on screen wait the same way.
   const waiting=!!page?.loading?.wait;
-  globalThis.readerLoad=!!page?.loading&&!waiting||!!later.current;
+  globalThis.readerLoad=!!page?.loading&&!waiting||!!later.current||connecting;
   globalThis.frameSoon=globalThis.readerLoad||waiting||!!panel?.pending||!!page?.refreshing;
   // Circle goes back a step (as Left) while this is true: a menu, a bar, an
   // open chat, a key group or a remember-code step. On the chat list, the
@@ -906,6 +909,16 @@ function App(){
       finishSection();
       return;
     }
+    if(connecting){
+      if(!['load','poll','open'].includes(raw))later.current=raw;
+      setConnecting(false);
+      try{setStack([chats()]);setError('');}
+      catch(e){
+        if(direct&&!paired()){setStack([]);setError(short(clean(e.message),70));}
+        else setError(short(clean(e.message),90));
+      }
+      return;
+    }
     if(raw==='load'){
       raw=later.current;later.current=null;
       globalThis.readerLoad=globalThis.frameSoon=false;   // (in case nothing renders)
@@ -954,7 +967,7 @@ function App(){
       if(key==='open'){
         setFocus(null);show(null);
         if(chat)replace(conversation(page));
-        else if(!page)replace(chats());
+        else if(!page){setError('');setConnecting(true);}
         return;
       }
       if(key==='chatsPoll'){
@@ -1459,10 +1472,10 @@ function App(){
         else if(stack.length>1) {setStack(stack.slice(0,-1));setStale(false);}
         // Nothing to go back to on a home list: Left opens its filters.
         else if(page&&!error)openFilters();
-        else {setStack([chats()]);setError('');}
+        else {setError('');setConnecting(true);}
         return;
       }
-      if(!page || (error && stack.length===1 && !page.section)){setStack([chats()]);setError('');return;}
+      if(!page || (error && stack.length===1 && !page.section)){setError('');setConnecting(true);return;}
       if(chat){
         if(key==='up' && timeline.length-page.skip>10){
           const end=timeline.length-page.skip-10;
@@ -1521,7 +1534,7 @@ function App(){
     return <AddressScreen state={{...address,onText}} error={error}/>;
   }
   if(pairing)return <PairScreen mode={mode} state={entry} error={error} onText={onText}/>;
-  const info=error||(page?.loading?'Loading...':!page?pickKey+' to connect':'');
+  const info=error||(page?.loading||connecting?'Loading...':!page?pickKey+' to connect':'');
   const pending=page?.canWrite && page.approvals.length;
   const status=stale?'Offline':page?.older?'History':pending?'Review '+pending:!autoRefresh?'Paused':page?.status==='running'?'Working':'Live';
   const actions=chat&&!page.older&&!stale;

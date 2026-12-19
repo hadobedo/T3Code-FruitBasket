@@ -166,25 +166,30 @@ struct JobSocket : Socket {
     job.fd = fd;
     return !job.cancelled.load();
   }
-  // Waits as the socket's own receive timeout says (10 s, or the reply
-  // wait), never past the deadline. Running out is EAGAIN, as a timed-out
-  // recv: direct.h tells "timeout" from "offline" by it.
+  // Waits as the request says (HTTP: readWait, a minute for Chats) or the
+  // socket's own receive timeout (10 s, or the WebSocket reply wait), never
+  // past the deadline. Running out is EAGAIN, as a timed-out recv, and sets
+  // timedOut: direct.h tells "timeout" from "offline" by them.
   int readBytes(char *p, size_t n) override {
     int64_t left = std::chrono::duration_cast<std::chrono::milliseconds>(
                        job.deadline - std::chrono::steady_clock::now())
                        .count();
     timeval own{};
     socklen_t size = sizeof own;
-    if (!getsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &own, &size) &&
+    if (readWait > 0)   // HTTP: the request's own wait (a minute for Chats)
+      left = std::min<int64_t>(left, int64_t(readWait) * 1000);
+    else if (!getsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &own, &size) &&
         (own.tv_sec || own.tv_usec))
       left = std::min<int64_t>(left, int64_t(own.tv_sec) * 1000 + (own.tv_usec + 999) / 1000);
     pollfd ready{fd, POLLIN, 0};
     if (job.cancelled.load() || left <= 0 ||
         ::poll(&ready, 1, int(std::min<int64_t>(left, 1 << 30))) == 0) {
       errno = job.cancelled.load() ? ECONNABORTED : EAGAIN;
+      if (!job.cancelled.load())
+        timedOut = true;
       return -1;
     }
-    return Socket::readBytes(p, n);
+    return rn::Socket::readBytes(p, n);
   }
   int writeBytes(const char *p, size_t n) override {
     if (job.cancelled.load()) {
@@ -202,7 +207,7 @@ constexpr int maxRunning = 3;
 // A worker's whole run: the connect and upgrade waits (10 s each) and the
 // reply wait, with room for the reply to arrive.
 inline int deadlineSeconds(const Prepared &p) {
-  return (p.ws ? p.wait : 0) + 3 * replyWait;
+  return (p.ws ? p.wait : std::max(0, p.wait - replyWait)) + 3 * replyWait;
 }
 
 inline void *work(void *arg) {

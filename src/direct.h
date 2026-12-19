@@ -17,6 +17,7 @@
 #include <cstring>
 #include <mbedtls/base64.h>
 #include <mbedtls/sha1.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -94,6 +95,11 @@ static std::string setServer(const std::string &text) {
 // writes included, keeps 10 s. Tests shorten them.
 inline int replyWait = 10;
 inline int pullsListWait = 60;
+// The Chats list (the shell snapshot) waits a minute for T3's answer too: on a
+// large T3 history T3 takes 9 s or more to read it (seen on a 15 GB state
+// database), and with the sign-in check and the network that ran past 10 s.
+inline int shellWait = 60;
+constexpr std::string_view shellPath = "/api/orchestration/shell";
 constexpr std::string_view pullsListRequest =
     R"({"_tag":"Request","id":"1","tag":"pullRequests.list",)";
 static int replyWaitFor(const std::string &payload) {
@@ -135,7 +141,7 @@ struct Prepared {
   std::string accept;  // the expected Sec-WebSocket-Accept
   std::string frame;   // the masked request frame (empty: too large)
   std::string masks;   // 4 bytes for each later client frame (pong, close)
-  int wait = 10;       // seconds to wait for the WebSocket reply
+  int wait = 10;       // seconds to wait for the reply (WebSocket, or HTTP)
 };
 // One mask per frame the reply loop may send (at most 32 pongs, one close).
 constexpr size_t maskCount = 33;
@@ -171,6 +177,7 @@ static Prepared prepareHttp(const std::string &path, const std::string &token,
     p.fail = "invalid";
     return p;
   }
+  p.wait = path.starts_with(shellPath) ? shellWait : replyWait;
   std::string req = (post ? "POST " : "GET ") + path +
                     " HTTP/1.0\r\nHost: " + origin +
                     "\r\nConnection: close\r\nAccept: "
@@ -203,6 +210,24 @@ static Prepared prepareHttp(const std::string &path, const std::string &token,
 }
 struct Socket : rn::Socket {
   Socket():rn::Socket(reader::server,reader::port){}
+  // HTTP: each read waits up to readWait seconds (0: the socket's own 10 s).
+  // A read that runs out sets timedOut: T3 is slow, not unreachable.
+  int readWait = 0;
+  bool timedOut = false;
+  int readBytes(char *p, size_t n) override {
+    if (readWait > 0) {
+      pollfd ready{fd, POLLIN, 0};
+      if (::poll(&ready, 1, readWait * 1000) == 0) {
+        timedOut = true;
+        errno = EAGAIN;
+        return -1;
+      }
+    }
+    int got = rn::Socket::readBytes(p, n);
+    if (got < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+      timedOut = true;
+    return got;
+  }
   // Fails closed before any socket when no T3 address is set.
   std::string start(const std::string &request) {
     if (!configured)
@@ -221,12 +246,17 @@ struct Socket : rn::Socket {
     return p.ws ? sendDispatch(p) : sendHttp(p);
   }
   std::string sendHttp(const Prepared &p) {
+    readWait = p.wait;
+    timedOut = false;
     auto status = start(p.request);
+    if (status == "offline" && timedOut)
+      return "timeout";
     if (status == "401" && p.dpop)
       return refusal();
     if (status != "200")
       return status;
-    return readBody(6 * 1024 * 1024);
+    auto body = readBody(6 * 1024 * 1024);
+    return body == "offline" && timedOut ? "timeout" : body;
   }
   // A DPoP 401 that names a proof problem (clock, replay, key) says nothing
   // about the session itself: "401:dpop:<reason>". Plain "401" means T3

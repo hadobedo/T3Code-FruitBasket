@@ -138,7 +138,8 @@ class App:
     """One real process of the app, with the fake storage as its folder."""
 
     def __init__(self, port):
-        env = dict(os.environ, T3_TEST_PORT=str(port), T3_TEST_UPLOADS=str(work / "uploads"))
+        # (T3_FOLLOW_SOON: Loading frames are followed at once, as the client does: Chats loads in the frame after Loading)
+        env = dict(os.environ, T3_TEST_PORT=str(port), T3_TEST_UPLOADS=str(work / "uploads"), T3_FOLLOW_SOON="1")
         env.pop("T3_TEST_REVOKED", None)
         self.proc = subprocess.Popen(
             [str(app_binary)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, cwd=storage, env=env,

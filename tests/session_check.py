@@ -53,6 +53,8 @@ def free_port():
 port = int(os.environ.setdefault("T3_TEST_PORT", str(free_port())))
 revoked = work / "revoked"
 os.environ["T3_TEST_REVOKED"] = str(revoked)
+# Loading frames are followed at once, as the client does (Chats loads in the frame after Loading)
+os.environ["T3_FOLLOW_SOON"] = "1"
 os.environ.setdefault("T3_TEST_UPLOADS", str(work))
 children = []
 

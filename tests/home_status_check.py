@@ -70,6 +70,8 @@ def free_port():
 os.environ["T3_TEST_PORT"] = str(free_port())
 os.environ["T3_TEST_REVOKED"] = str(work / "never-revoked")
 os.environ.setdefault("T3_TEST_UPLOADS", str(work))
+# Loading frames are followed at once, as the client does (Chats loads in the frame after Loading)
+os.environ["T3_FOLLOW_SOON"] = "1"
 
 
 class Crash(AssertionError):
