@@ -8,7 +8,7 @@ from phonekit.portrait import screen
 app = App(
     name="T3 Code",
     slug="t3reader",
-    version="0.1.1",
+    version="0.1.2",
     author="FruitBasket",
     description="Chat, review pull requests and check usage with T3 Code on your PC",
     glyph="APP_ICON_CONTACTS_SMALL",

@@ -15,7 +15,7 @@ permissions:
   contents: read
 env:
   # The FruitBasket release this port is built and shipped with.
-  FRUITBASKET_PIN: v0.3.0
+  FRUITBASKET_PIN: v0.3.8
 jobs:
   # Pushes, pull requests and tags use FRUITBASKET_PIN. Scheduled and manual runs use the latest stable
   # FruitBasket release (never main) to catch breakage early; their builds are never uploaded.

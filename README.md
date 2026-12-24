@@ -1,6 +1,6 @@
 # T3 Code for FruitBasket
 
-[The T3 Code mobile app](https://github.com/pingdotgg/t3code/tree/6805981a7bab4fed548013aa1d05d34622e972d6/apps/mobile) on the phone in GTA VI. Built with [FruitBasket’s React Native SDK](https://github.com/hadobedo/FruitBasket/blob/v0.3.0/sdk/react-native/README.md).
+[The T3 Code mobile app](https://github.com/pingdotgg/t3code/tree/6805981a7bab4fed548013aa1d05d34622e972d6/apps/mobile) on the phone in GTA VI. Built with [FruitBasket’s React Native SDK](https://github.com/hadobedo/FruitBasket/blob/v0.3.8/sdk/react-native/README.md).
 
 You can start a thread, reply with the PS5 keyboard, handle approvals, review pull requests and check usage. The app runs on your PS5 and connects to T3 on your PC.
 
@@ -19,7 +19,7 @@ Press Up from the first chat for **New thread**. L1/R1 switch between Chats, Pul
 
 ## Build
 
-On Linux, put [FruitBasket v0.3.0](https://github.com/hadobedo/FruitBasket/tree/v0.3.0) next to this repo. Install the [SDK prerequisites](https://github.com/hadobedo/FruitBasket/blob/v0.3.0/sdk/react-native/README.md) and `rsvg-convert`. Set `PS5_PAYLOAD_SDK` to your SDK directory and `TMPDIR` to a folder on disk.
+On Linux, put [FruitBasket v0.3.8](https://github.com/hadobedo/FruitBasket/tree/v0.3.8) next to this repo. Install the [SDK prerequisites](https://github.com/hadobedo/FruitBasket/blob/v0.3.8/sdk/react-native/README.md) and `rsvg-convert`. Set `PS5_PAYLOAD_SDK` to your SDK directory and `TMPDIR` to a folder on disk.
 
 From this repo, run
 
