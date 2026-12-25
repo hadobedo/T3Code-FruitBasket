@@ -18,7 +18,9 @@ env:
   FRUITBASKET_PIN: v0.3.8
 jobs:
   # Pushes, pull requests and tags use FRUITBASKET_PIN. Scheduled and manual runs use the latest stable
-  # FruitBasket release (never main) to catch breakage early; their builds are never uploaded.
+  # FruitBasket release (never main) to catch breakage early; their builds are never uploaded. Those runs also try T3's
+  # newest code (upstream main), which can break the port any day without a change here; the others test only the T3
+  # revision that ships (upstream.rev).
   sdk:
     runs-on: ubuntu-24.04
     outputs:
@@ -63,7 +65,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        upstream: [pinned, main]
+        upstream: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["pinned", "main"]' || '["pinned"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
